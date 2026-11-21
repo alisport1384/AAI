@@ -28,6 +28,67 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 SCHEMA = "hushyar.docs/1"
+# Registered knowledge feeds (2026-11-21): precise items+links the app or an
+# operator can pull and POST as documents so answers reach the model with
+# citations. The backend never fetches these itself (extractive, offline).
+KNOWLEDGE_FEEDS = (
+    {
+        "id": "hushyar-knowledge",
+        "title": "دانش هوشیار — ردیف‌های کامل",
+        "url": "https://qwen.alisport0.qzz.io/api/hushyar",
+        "format": "hushyar-knowledge-v1",
+        "items": "definition, calculation, price (subject, claim, source_url, last_verified_at, tags)",
+        "params": "",
+    },
+    {
+        "id": "qwen-knowledge",
+        "title": "دانش خام برای مدل Qwen",
+        "url": "https://qwen.alisport0.qzz.io/api/qwen",
+        "format": "qwen-knowledge-v1",
+        "items": "same knowledge rows, feed=qwen-model (direct model input)",
+        "params": "",
+    },
+    {
+        "id": "report-all",
+        "title": "گزارش کامل با تقسیم هدف",
+        "url": "https://qwen.alisport0.qzz.io/api/report/all",
+        "format": "qwen-knowledge-v1",
+        "items": "knowledge rows; target=ironpin keeps IronPin-only attributes, target=qwen the rest",
+        "params": "?target=ironpin|qwen",
+    },
+    {
+        "id": "ironpin-quotes",
+        "title": "قیمت‌های IronPin (بدون قیمت ندار)",
+        "url": "https://qwen.alisport0.qzz.io/api/ironpin",
+        "format": "ironpin-quotes-v1",
+        "items": "Quote.toJson rows: product, amount>0, unit, tax, sales_unit, details (calc/type)",
+        "params": "?since=<ms>  (incremental: only new/updated rows + cursor)",
+    },
+    {
+        "id": "ironpin-sources",
+        "title": "فهرست منابع قیمت",
+        "url": "https://qwen.alisport0.qzz.io/api/sources",
+        "format": "ironpin-sources-v1",
+        "items": "source entries (url, kind, state)",
+        "params": "",
+    },
+    {
+        "id": "scanner-health",
+        "title": "سلامت اسکنر",
+        "url": "https://qwen.alisport0.qzz.io/api/health",
+        "format": "json",
+        "items": "ok, db",
+        "params": "",
+    },
+    {
+        "id": "scanner-panel",
+        "title": "پنل اسکنر (گزارش‌ها و لینک‌ها)",
+        "url": "https://qwen.alisport0.qzz.io/",
+        "format": "html",
+        "items": "report pages: /report/all, /report/sources",
+        "params": "",
+    },
+)
 MAX_BODY = 160_000
 MAX_DOCUMENT = 100_000  # UTF-8 bytes; large documents must be split by the owner
 MAX_QUERY = 400
@@ -377,6 +438,8 @@ def make_handler(service: Service) -> type[BaseHTTPRequestHandler]:
                 path = urlsplit(self.path)
                 if method == "GET" and path.path == "/health":
                     payload = {"schema": SCHEMA, "status": "ok", "retrieval": "sqlite-fts5", "model": "none"}
+                elif method == "GET" and path.path == "/v1/links":
+                    payload = {"schema": SCHEMA, "feeds": list(KNOWLEDGE_FEEDS)}
                 elif method == "GET" and path.path == "/metrics":
                     payload = service.report()
                 elif method == "GET" and path.path == "/v1/documents":

@@ -374,3 +374,20 @@ app/src/main/java/ir/aai/hushyar/
 ---
 
 *پایان گزارش — برای پرسش فنی: `docs/V16-IRON.md` خلاصهٔ مدیریتی، `DESIGN-v2.0.md §24` تصمیمات معماری.*
+
+
+---
+
+## ۱۵. فیدهای زندهٔ دانش — لینک‌های دقیق برای تغذیهٔ مدل (۲۱ آبان ۱۴۰۵)
+
+اسکنر زنده (`qwen.alisport0.qzz.io`) سه خروجی یکپارچه برای مدل دارد؛ همه GET، بدون توکن (capability link) و با باشگاه کش ۱۲۰ ثانیه‌ای:
+
+| لینک | فرمت | کی برای مدل؟ |
+|---|---|---|
+| `/api/qwen` | qwen-knowledge-v1 + `feed: qwen-model` | **خوراک مستقیم مدل/RAG** (کل دانش) |
+| `/api/hushyar` | hushyar-knowledge-v1 + `links` | خوراک هوشیار؛ شامل `links.qwen_model` برای ارجاع دوطرفه |
+| `/api/report/all?target=ironpin\|qwen` | qwen-knowledge-v1 | تفکیک هدف: دانش IronPin فقط قیمت/مشخصات/تعریف/محاسبه |
+| `/api/ironpin?since=<ms>` | ironpin-quotes-v1 + `cursor` | ردیف‌های قیمت ساخت‌یافته (بدون قیمت ندار)؛ since = incremental |
+| `/api/sources` | ironpin-sources-v1 | راستی‌آزمایی منبع هر ردیف |
+
+نگهبان اسکنر (`guardian.js`) سقف‌های روزانه را نگه می‌دارد؛ آیتم‌های هر فید همان شکلی‌اند که در `docs/تغییرات-نسخه.md` (qwenscanner) مستند شده. ثبت رسمی این لینک‌ها در هوشیار: `GET /v1/links` (بخش ۸ سند V16-IRON).

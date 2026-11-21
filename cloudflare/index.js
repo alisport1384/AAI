@@ -119,11 +119,22 @@ export default {
     return jsonResponse({
       name: "IronPin & Qwen Master Scanner API (Cloudflare Worker)",
       status: "online",
-      version: "1.0",
+      version: "1.1",
       routes: {
         ironpin_master_batch: "/api/report/batch/ironpin-master",
         qwen_batch: "/api/report/batch/bb9e0626-ef04-4c81-a715-d494045b7a77",
         live_scan: "POST /api/scan"
+      },
+      // Registered knowledge feeds (2026-11-21): precise items+links so the
+      // Houshyar/model pipeline can pull data directly from the scanner.
+      knowledge_feeds: {
+        hushyar_knowledge: "https://qwen.alisport0.qzz.io/api/hushyar",
+        qwen_knowledge: "https://qwen.alisport0.qzz.io/api/qwen",
+        report_all: "https://qwen.alisport0.qzz.io/api/report/all?target=ironpin",
+        ironpin_quotes: "https://qwen.alisport0.qzz.io/api/ironpin",
+        ironpin_sources: "https://qwen.alisport0.qzz.io/api/sources",
+        scanner_health: "https://qwen.alisport0.qzz.io/api/health",
+        scanner_panel: "https://qwen.alisport0.qzz.io/"
       }
     });
   }

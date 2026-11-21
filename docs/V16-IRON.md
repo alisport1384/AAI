@@ -7,7 +7,7 @@
 
 ---
 
-## 1) IronPin — از صفر تا صد (۱۸ خانواده)
+## 1) IronPin — از صفر تا صد (۲۰ خانواده)
 
 منبع حقیقت: `IronPin/lib/domain/product_schema.dart` + `calculator.dart` + `market.dart` + `docs/CALCULATIONS.fa.md` + `assets/calculation_sources.json`.
 
@@ -31,6 +31,8 @@
 |16|رابیتس|rbs|برگ 0.45×2؛ 9/11/13 ستون؛ 400-900g|برگ بسته m² kg|وزن برگ از کارخانه|
 |17|شمش|billet|بیلت/بلوم/اسلب؛ 3SP/5SP؛ 6/12m|تن kg شاخه|حواله سند مالیاتی|
 |18|قراضه|scrap|سوپر ویژه/ویژه/1/2/3/روغنی/آلیاژی|kg تن|فقط باسکول|
+|19|تیرچه|tirche|فلزی فابریک/بتنی با شبکه فولادی؛ ارتفاع ۴۰+؛ طول ۴-۶m|شاخه متر kg|وزن شبکه جدا|
+|20|مواد اولیه فولاد|rawsteel|آهن اسفنجی DRI/HBI؛ گندله؛ بریکت؛ فروآلیاژ|تن|فقط با برگه آنالیز؛ حواله بورس
 
 جزئیات هر قلم (جنس، گرید، ساخت، ابعاد، معامله، کاربرد، مالیات ۱۴۰۴=۱۰٪، محاسبه، ویژگی منحصر، هشدار) در `IronKnowledge.kt` است — هر سطر یک توضیح بچه‌فهم دارد.
 
@@ -121,3 +123,27 @@
 - وزن نظری ≠ وزن باسکول؛ جدول IPE/UNP فقط چند سطر دارد — بقیه از کاتالوگ کارخانه.
 - Qwen روی گوشی 2GB با 0.6B-Q4_K_M کار می‌کند؛ 1.7B نیاز به 4GB+.
 - ارتقای RAG به برداری (sqlite-vec + e5-small) بدون تغییر چانک ممکن است — فقط scorer عوض می‌شود.
+
+
+---
+
+## 8) فیدهای زندهٔ ثبت‌شده در هوشیار (درخواست ۳ — ۲۱ آبان ۱۴۰۵)
+
+برای اینکه هوشیار «با دقت» بداند هر آیتم و لینک کجاست و بتواند راحت به مدل دیتا بدهد:
+
+- **`GET /v1/links`** در `selfhost/hushyar_backend.py` (پشت همان Bearer) → `KNOWLEDGE_FEEDS` با شناسه، عنوان، URL، فرمت، شرح آیتم‌ها و پارامترها.
+- **مسیر تغذیه:** فید را بگیر (مرورگر/اپ/اسکریپت) → `POST /v1/documents` (kind=knowledge) → `POST /v1/query`؛ پاسخ extractive با citation. خود بک‌اند هرگز URL بیرونی را نمی‌کشد (قید offline در docstring).
+- **پوشهٔ عمومی ورکر AAI** (`cloudflare/index.js`) هم همین لینک‌ها را در `knowledge_feeds` مسیر ریشه‌ای ثبت کرده است.
+
+| شناسه | لینک | فرمت / آیتم |
+|---|---|---|
+| hushyar-knowledge | `https://qwen.alisport0.qzz.io/api/hushyar` | hushyar-knowledge-v1 — definition/calculation/price با subject, claim, source_url, last_verified_at, tags |
+| qwen-knowledge | `https://qwen.alisport0.qzz.io/api/qwen` | qwen-knowledge-v1 + `feed=qwen-model` (ورودی مستقیم مدل) |
+| report-all | `https://qwen.alisport0.qzz.io/api/report/all?target=ironpin` | همان ردیف‌ها با تقسیم هدف ironpin/qwen |
+| ironpin-quotes | `https://qwen.alisport0.qzz.io/api/ironpin` (+ `?since=<ms>`) | ironpin-quotes-v1 — Quote.toJson بدون قیمت ندار؛ since = فقط جدید/به‌روز + cursor |
+| ironpin-sources | `https://qwen.alisport0.qzz.io/api/sources` | ironpin-sources-v1 |
+| scanner-health | `https://qwen.alisport0.qzz.io/api/health` | `{ok, db}` |
+| scanner-panel | `https://qwen.alisport0.qzz.io/` | پنل گزارش‌ها |
+
+- تست: `selfhost/test_hushyar_backend.py::test_links_registry_lists_precise_feeds_with_auth` (۱۳/۱۳ سبز).
+- بچ مدل هم به‌روز شد: `ironpin_batch_master.json` اکنون **۲۲ آیتم / ۲۰ خانواده** (تیرچه + مواد اولیه فولاد اضافه شد؛ `scripts/test_ironpin_batch.py` سبز).

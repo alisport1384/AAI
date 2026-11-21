@@ -56,6 +56,27 @@ class BackendTests(unittest.TestCase):
         self.assertEqual("no-store", cache)
         self.assertEqual("ok", self.call("GET", "/health")[1]["status"])
 
+    def test_links_registry_lists_precise_feeds_with_auth(self):
+        status, body, _ = self.call("GET", "/v1/links", token="wrong")
+        self.assertEqual(401, status)
+        status, body, cache = self.call("GET", "/v1/links")
+        self.assertEqual(200, status)
+        self.assertEqual(SCHEMA, body["schema"])
+        self.assertEqual("no-store", cache)
+        feeds = {f["id"]: f for f in body["feeds"]}
+        self.assertEqual(
+            "https://qwen.alisport0.qzz.io/api/hushyar",
+            feeds["hushyar-knowledge"]["url"])
+        self.assertEqual("hushyar-knowledge-v1",
+                         feeds["hushyar-knowledge"]["format"])
+        self.assertEqual("https://qwen.alisport0.qzz.io/api/qwen",
+                         feeds["qwen-knowledge"]["url"])
+        self.assertIn("target=ironpin", feeds["report-all"]["params"])
+        self.assertIn("since=<ms>", feeds["ironpin-quotes"]["params"])
+        self.assertTrue(all(f["url"].startswith("https://")
+                            for f in body["feeds"]))
+        self.assertNotIn(TOKEN, json.dumps(body))
+
     def test_index_search_verbatim_citations_and_same_thread_isolation(self):
         status, saved, _ = self.add()
         self.assertEqual(201, status)

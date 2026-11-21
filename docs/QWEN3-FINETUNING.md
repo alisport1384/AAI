@@ -94,6 +94,12 @@ python3 scripts/train_qwen3_persian.py \
 3. در برنامهٔ هوشیار، به زبانهٔ **تنظیمات** رفته و گزینهٔ **«بازیابی فایل مدل»** را انتخاب کنید.
 4. مدل هوشیار به صورت ۱۰۰٪ آفلاین و روی دستگاه فعال شده و گفتگوها را پاسخ می‌دهد.
 
+### منبع دادهٔ تازه برای آموزش/ارزیابی (ثبت‌شده در هوشیار)
+
+- فید زندهٔ دانش اسکنر: `https://qwen.alisport0.qzz.io/api/qwen` (qwen-knowledge-v1، `feed=qwen-model`) — ردیف‌های definition/calculation/price با claim و source_url.
+- نسخهٔ هوشیار: `https://qwen.alisport0.qzz.io/api/hushyar`؛ لیست کامل لینک‌ها: `GET /v1/links` بک‌اند هوشیار (سند V16-IRON بخش ۸).
+- هشدار کیفیت: فقط ردیف‌های دارای `source_url` و `last_verified_at` برای ساخت دیتاست استفاده شوند؛ قیمتِ بدون منبع وارد دیتاست نشود.
+
 ---
 
 *پایان راهنما — برای آزمون‌های خودکار: `PYTHONPATH=. python3 -m unittest scripts/test_train_qwen3.py`*
