@@ -24,8 +24,8 @@ object QwenSync {
         "https://qwen.alisport0.qzz.io/api/report/batch/bb9e0626-ef04-4c81-a715-d494045b7a77"
     const val BATCH_E2C2 = "https://qwen.alisport0.qzz.io/api/report/batch/e2c2b990-4ddf-4af6-a86f-5fe05046d4ad"
     const val BATCH_FCA7 = "https://qwen.alisport0.qzz.io/api/report/batch/fca7b692-f23a-42e3-968a-a457203ad298"
-    /** لینک اختصاصی و یکپارچه اسکنر آیرون پین */
-    const val DEFAULT_IRONPIN_BATCH_URL = "https://qwen.alisport0.qzz.io/api/report/batch/ironpin-master"
+    /** لینک اختصاصی، زنده و یکپارچه اسکنر آیرون پین روی کلادفلر */
+    const val DEFAULT_IRONPIN_BATCH_URL = "https://ironpin-qwen-scanner.qwen-rag.workers.dev/api/report/batch/ironpin-master"
     /** اسکن بزرگ — 4923 نکته: منابع قیمت آهن — جستجوگر ۲ (همه دسته‌ها) */
     const val DEFAULT_SCAN_URL =
         "https://qwen.alisport0.qzz.io/api/report/8a4ba890-eab0-4890-9e4b-25713a984b36"
