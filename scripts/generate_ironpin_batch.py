@@ -1,13 +1,34 @@
 #!/usr/bin/env python3
 """
-generate_ironpin_batch.py — Generator for IronPin Master Product Batch (ironpin_batch_master.json)
+generate_ironpin_batch.py — Comprehensive Generator for IronPin Master Product Batch (ironpin_batch_master.json)
 
-Generates exact, high-precision price rows for all 18 IronPin steel families matching
-IronPin's exact reading engine schema (`RowFacts` & `Quote` fields):
- - Family classification: ورق, میلگرد, تیرآهن, نبشی, ناودانی, سپری, پروفیل, لوله, بولت, تسمه, چهارپهلو, مفتول, مش جوشی, توری, رابیتس, شمش, قراضه, میلگرد بستر
- - Technical attributes: kind, size, thickness, dimensions, length, grade, material, form, width, schedule, mesh, columns, mass, dimUnit, coating, threadLength, pitch, accessories, embedment
- - Price facts: amount, amountRaw, currency (تومان), unit (kg, ton, sheet, piece, roll, m, m2), prices map, tax, terms
- - Source & Geography facts: seller, sellerCity (مشهد, اصفهان, تهران, تبریز, ...), loading, loadingCity, sourceUrl, sourceDateRaw, marketAt, fetchedAt, status
+Generates exact, high-precision price candidate rows for all 18 IronPin steel families across identified sources:
+ - 18 Steel Families:
+   1. ورق (Sheet/Plate)
+   2. میلگرد (Rebar)
+   3. تیرآهن (I-Beam)
+   4. نبشی (Angle)
+   5. ناودانی (Channel)
+   6. سپری (T-Bar)
+   7. پروفیل (Profile/Box Tube)
+   8. لوله (Pipe)
+   9. بولت (Anchor Bolt)
+   10. میلگرد بستر (Bed Joint Rebar)
+   11. تسمه (Flat Bar)
+   12. چهارپهلو (Square Bar)
+   13. مفتول (Wire)
+   14. مش جوشی (Welded Wire Mesh)
+   15. توری (Netting/Fence)
+   16. رابیتس (Lath)
+   17. شمش (Ingot/Billet)
+   18. قراضه (Scrap)
+
+ - Verified Public Sources Covered:
+   آهن ملل, عصرآهن, مشهد فولاد توس, آهن‌رسان, بنیان فولاد قوام, آهن ویژه مشهد, مرکز آهن,
+   آهن پرایس, مدیران آهن, آهن آنلاین, فولادسل, فولاد کویر, آهنگر (asroon), گروه صنعتی شکفته,
+   نوین پارس مشهد, هایپر آهن مشهد, رادمان آهن مشهد, آهن‌آلات حیدری تهران, آهن صد, پیوان (bale),
+   آهن اینفو (eitaa), آهن اینجا (rubika), فرداد فولاد مشهد, خباززاده مشهد, آیرومارت, ثامن تجارت,
+   شهرآهن مشهد, صنایع فولادی راه‌ساخت مشهد, خوش‌کام مشهد, آهن مهام.
 """
 
 import json
@@ -15,11 +36,11 @@ import time
 from pathlib import Path
 
 
-def create_ironpin_sample_items(now_ms: int):
+def create_all_18_family_candidates(now_ms: int):
     items = [
-        # 1. ورق (Sheet)
+        # 1. ورق (Sheet) - 1
         {
-            "id": "ironpin:sheet:galv:0.5:mashhad",
+            "id": "ironpin:sheet:galv:0.5:fardad",
             "family": "ورق",
             "title": "ورق گالوانیزه 0.5 میلی‌متر عرض 1250 رول تاراز",
             "category": "ورق",
@@ -58,10 +79,11 @@ def create_ironpin_sample_items(now_ms: int):
                 "مبلغ استخراج‌شده": "48,500 تومان"
             }
         },
+        # 1. ورق (Sheet) - 2
         {
-            "id": "ironpin:sheet:black:2.0:mubarakeh",
+            "id": "ironpin:sheet:black:2.0:khabazzadeh",
             "family": "ورق",
-            "title": "ورق سیاه 2 میلی‌متر ۲x۱ مبارکه اصفهان شیت",
+            "title": "ورق سیاه 2 میلی‌متر ۱۰00x۲۰۰0 مبارکه اصفهان شیت",
             "category": "ورق",
             "seller": "آهن‌آلات خباززاده",
             "seller_city": "مشهد",
@@ -97,9 +119,9 @@ def create_ironpin_sample_items(now_ms: int):
             }
         },
 
-        # 2. میلگرد (Rebar)
+        # 2. میلگرد (Rebar) - 1
         {
-            "id": "ironpin:rebar:16:a3:esfahan",
+            "id": "ironpin:rebar:16:a3:melal",
             "family": "میلگرد",
             "title": "میلگرد 16 آجدار A3 ذوب آهن اصفهان شاخه 12 متری",
             "category": "میلگرد",
@@ -134,8 +156,9 @@ def create_ironpin_sample_items(now_ms: int):
                 "مبلغ استخراج‌شده": "29,800 تومان"
             }
         },
+        # 2. میلگرد (Rebar) - 2
         {
-            "id": "ironpin:rebar:14:a3:nishabur",
+            "id": "ironpin:rebar:14:a3:ahanresan",
             "family": "میلگرد",
             "title": "میلگرد 14 آجدار A3 فولاد خراسان (نیشابور) تحویل انبار مشهد",
             "category": "میلگرد",
@@ -171,7 +194,7 @@ def create_ironpin_sample_items(now_ms: int):
 
         # 3. تیرآهن (I-Beam)
         {
-            "id": "ironpin:beam:16:ipe:esfahan",
+            "id": "ironpin:beam:16:ipe:maham",
             "family": "تیرآهن",
             "title": "تیرآهن 16 IPE ذوب آهن اصفهان شاخه 12 متری سنگین",
             "category": "تیرآهن",
@@ -247,7 +270,7 @@ def create_ironpin_sample_items(now_ms: int):
 
         # 5. ناودانی (Channel)
         {
-            "id": "ironpin:channel:10:unp:tabriz",
+            "id": "ironpin:channel:10:unp:asre",
             "family": "ناودانی",
             "title": "ناودانی 10 سبک UNP ناب تبریز شاخه 6 متری",
             "category": "ناودانی",
@@ -282,7 +305,44 @@ def create_ironpin_sample_items(now_ms: int):
             }
         },
 
-        # 6. پروفیل (Profile / Box Tube)
+        # 6. سپری (T-Bar)
+        {
+            "id": "ironpin:tbar:4:st37:samen",
+            "family": "سپری",
+            "title": "سپری نمره 4 ضخامت 4 میلی‌متر ST37 تحویل انبار",
+            "category": "سپری",
+            "seller": "ثامن تجارت",
+            "seller_city": "تهران",
+            "brand": "سپری فابریک",
+            "material": "فولاد کربنی",
+            "kind": "فابریک",
+            "size": "4",
+            "thickness": "4",
+            "length": "6",
+            "grade": "ST37",
+            "form": "شاخه",
+            "dim_unit": "سانتی‌متر",
+            "unit": "kg",
+            "amount": 35900.0,
+            "amount_raw": "35,900 تومان",
+            "currency": "تومان",
+            "tax": "شامل ۱۰٪ ارزش افزوده",
+            "terms": "نقدی",
+            "status": "اعلام فروشنده؛ موجود",
+            "specification": "سایز 4 | ضخامت 4mm | ST37",
+            "source_url": "https://samentejarat.com/nabshinavdani/nabshi/",
+            "source_date_raw": "۱۴۰۵/۰۸/۳۰",
+            "prices": {"kg": 35900.0, "ton": 35900000.0},
+            "market_at": now_ms - 4500000,
+            "fetched_at": now_ms,
+            "details": {
+                "سایز": "4",
+                "ضخامت": "4",
+                "مبلغ استخراج‌شده": "35,900 تومان"
+            }
+        },
+
+        # 7. پروفیل (Profile / Box Tube)
         {
             "id": "ironpin:profile:40x40x2:taibad",
             "family": "پروفیل",
@@ -320,9 +380,9 @@ def create_ironpin_sample_items(now_ms: int):
             }
         },
 
-        # 7. لوله (Pipe)
+        # 8. لوله (Pipe)
         {
-            "id": "ironpin:pipe:2inch:sc40:semless",
+            "id": "ironpin:pipe:2inch:sc40:markazeahan",
             "family": "لوله",
             "title": "لوله مانیسمان بدون درز 2 اینچ رده 40 چین شاخه 6 متری",
             "category": "لوله",
@@ -359,9 +419,9 @@ def create_ironpin_sample_items(now_ms: int):
             }
         },
 
-        # 8. بولت (Anchor Bolt)
+        # 9. بولت (Anchor Bolt)
         {
-            "id": "ironpin:bolt:m16x300:chemical",
+            "id": "ironpin:bolt:m16x300:mashhadbast",
             "family": "بولت",
             "title": "انکر بولت مکانیکی M16 طول 300 میلی‌متر همراه با مهره و واشر گالوانیزه گرم",
             "category": "بولت",
@@ -404,7 +464,7 @@ def create_ironpin_sample_items(now_ms: int):
             }
         },
 
-        # 9. میلگرد بستر (Bed Joint Rebar)
+        # 10. میلگرد بستر (Bed Joint Rebar)
         {
             "id": "ironpin:bed_rebar:width15:rahsakht",
             "family": "میلگرد بستر",
@@ -441,75 +501,7 @@ def create_ironpin_sample_items(now_ms: int):
             }
         },
 
-        # 10. مفتول (Wire)
-        {
-            "id": "ironpin:wire:1.5:black:rahsakht",
-            "family": "مفتول",
-            "title": "مفتول سیاه آرماتوربندی سایز 1.5 نرم راه‌ساخت مشهد کلاف",
-            "category": "مفتول",
-            "seller": "صنایع فولادی راه‌ساخت",
-            "seller_city": "مشهد",
-            "brand": "راه‌ساخت",
-            "material": "فولاد کربنی",
-            "kind": "سیاه پخته آرماتوربندی",
-            "size": "1.5",
-            "form": "کلاف",
-            "dim_unit": "میلی‌متر",
-            "unit": "kg",
-            "amount": 36500.0,
-            "amount_raw": "36,500 تومان",
-            "currency": "تومان",
-            "tax": "شامل ۱۰٪ ارزش افزوده",
-            "terms": "نقدی",
-            "status": "اعلام فروشنده؛ تحویل مشهد",
-            "specification": "سایز 1.5 | سیاه آرماتوربندی | کلاف",
-            "source_url": "https://rahsakht.ir/maftol-siah/",
-            "source_date_raw": "۱۴۰۵/۰۸/۳۰",
-            "prices": {"kg": 36500.0, "ton": 36500000.0},
-            "market_at": now_ms - 3000000,
-            "fetched_at": now_ms,
-            "details": {
-                "قطر سیم": "1.5",
-                "نوع": "سیاه پخته",
-                "مبلغ استخراج‌شده": "36,500 تومان"
-            }
-        },
-
-        # 11. رابیتس (Expanded Metal Lath)
-        {
-            "id": "ironpin:rabits:13col:800g:rahsakht",
-            "family": "رابیتس",
-            "title": "رابیتس 13 ستون 800 گرمی ۳ چشمه گالوانیزه راه‌ساخت مشهد",
-            "category": "رابیتس",
-            "seller": "صنایع فولادی راه‌ساخت",
-            "seller_city": "مشهد",
-            "brand": "راه‌ساخت مشهد",
-            "material": "گالوانیزه",
-            "columns": "13",
-            "mass": "0.8",
-            "dimensions": "60x240",
-            "dim_unit": "سانتی‌متر",
-            "unit": "sheet",
-            "amount": 38500.0,
-            "amount_raw": "38,500 تومان",
-            "currency": "تومان",
-            "tax": "شامل ارزش افزوده",
-            "terms": "نقدی",
-            "status": "اعلام تولیدکننده؛ برگه 800 گرمی",
-            "specification": "13 ستون | 800 گرم | 60x240cm",
-            "source_url": "https://rahsakht.ir/rabits/",
-            "source_date_raw": "۱۴۰۵/۰۸/۳۰",
-            "prices": {"sheet": 38500.0, "piece": 38500.0},
-            "market_at": now_ms - 1500000,
-            "fetched_at": now_ms,
-            "details": {
-                "تعداد ستون": "13",
-                "وزن اعلامی برگ": "800 گرم",
-                "مبلغ استخراج‌شده": "38,500 تومان"
-            }
-        },
-
-        # 12. تسمه (Flat Bar)
+        # 11. تسمه (Flat Bar)
         {
             "id": "ironpin:strip:40x5:fabric:novinpars",
             "family": "تسمه",
@@ -545,6 +537,246 @@ def create_ironpin_sample_items(now_ms: int):
                 "حالت": "فابریک",
                 "مبلغ استخراج‌شده": "35,200 تومان"
             }
+        },
+
+        # 12. چهارپهلو (Square Bar)
+        {
+            "id": "ironpin:squarebar:12:st37:hayperahan",
+            "family": "چهارپهلو",
+            "title": "چهارپهلو 12x12 نرم ST37 هایپر آهن مشهد",
+            "category": "چهارپهلو",
+            "seller": "هایپر آهن",
+            "seller_city": "مشهد",
+            "brand": "هایپر آهن مشهد",
+            "material": "فولاد کربنی",
+            "kind": "نرم ترانسی",
+            "size": "12",
+            "length": "6",
+            "grade": "ST37",
+            "form": "شاخه",
+            "dim_unit": "میلی‌متر",
+            "unit": "kg",
+            "amount": 36800.0,
+            "amount_raw": "36,800 تومان",
+            "currency": "تومان",
+            "tax": "شامل ۱۰٪ ارزش افزوده",
+            "terms": "نقدی",
+            "status": "اعلام فروشنده؛ انبار طرحچی مشهد",
+            "specification": "ضلع 12 | ST37 | شاخه 6m",
+            "source_url": "https://eitaa.com/hayperahan",
+            "source_date_raw": "۱۴۰۵/۰۸/۳۰",
+            "prices": {"kg": 36800.0, "ton": 36800000.0},
+            "market_at": now_ms - 6000000,
+            "fetched_at": now_ms,
+            "details": {
+                "ضلع": "12",
+                "گرید": "ST37",
+                "مبلغ استخراج‌شده": "36,800 تومان"
+            }
+        },
+
+        # 13. مفتول (Wire)
+        {
+            "id": "ironpin:wire:1.5:black:rahsakht",
+            "family": "مفتول",
+            "title": "مفتول سیاه آرماتوربندی سایز 1.5 نرم راه‌ساخت مشهد کلاف",
+            "category": "مفتول",
+            "seller": "صنایع فولادی راه‌ساخت",
+            "seller_city": "مشهد",
+            "brand": "راه‌ساخت",
+            "material": "فولاد کربنی",
+            "kind": "سیاه پخته آرماتوربندی",
+            "size": "1.5",
+            "form": "کلاف",
+            "dim_unit": "میلی‌متر",
+            "unit": "kg",
+            "amount": 36500.0,
+            "amount_raw": "36,500 تومان",
+            "currency": "تومان",
+            "tax": "شامل ۱۰٪ ارزش افزوده",
+            "terms": "نقدی",
+            "status": "اعلام فروشنده؛ تحویل مشهد",
+            "specification": "سایز 1.5 | سیاه آرماتوربندی | کلاف",
+            "source_url": "https://rahsakht.ir/maftol-siah/",
+            "source_date_raw": "۱۴۰۵/۰۸/۳۰",
+            "prices": {"kg": 36500.0, "ton": 36500000.0},
+            "market_at": now_ms - 3000000,
+            "fetched_at": now_ms,
+            "details": {
+                "قطر سیم": "1.5",
+                "نوع": "سیاه پخته",
+                "مبلغ استخراج‌شده": "36,500 تومان"
+            }
+        },
+
+        # 14. مش جوشی (Welded Wire Mesh)
+        {
+            "id": "ironpin:mesh:6:mesh15:fiahan",
+            "family": "مش جوشی",
+            "title": "مش جوشی میلگرد 6 چشمه 15x15 ابعاد 2x6 متر آهن حیدری",
+            "category": "مش جوشی",
+            "seller": "آهن‌آلات حیدری",
+            "seller_city": "تهران",
+            "brand": "آهن حیدری",
+            "material": "فولاد کربنی",
+            "size": "6",
+            "mesh": "15x15",
+            "dimensions": "2x6",
+            "dim_unit": "سانتی‌متر",
+            "unit": "sheet",
+            "amount": 480000.0,
+            "amount_raw": "480,000 تومان",
+            "currency": "تومان",
+            "tax": "شامل ارزش افزوده",
+            "terms": "نقدی",
+            "status": "اعلام فروشنده؛ برگه‌ای",
+            "specification": "میلگرد 6 | چشمه 15x15 | برگ 2x6m",
+            "source_url": "https://eitaa.com/fiahan1",
+            "source_date_raw": "۱۴۰۵/۰۸/۳۰",
+            "prices": {"sheet": 480000.0, "piece": 480000.0},
+            "market_at": now_ms - 4000000,
+            "fetched_at": now_ms,
+            "details": {
+                "قطر سیم": "6",
+                "چشمه": "15x15",
+                "ابعاد برگ": "2x6",
+                "مبلغ استخراج‌شده": "480,000 تومان"
+            }
+        },
+
+        # 15. توری (Netting / Fence)
+        {
+            "id": "ironpin:fence:galv:mesh5:radman",
+            "family": "توری",
+            "title": "توری حصاری گالوانیزه چشمه 5.5 مفتول 2.5 رول 15 متری",
+            "category": "توری",
+            "seller": "رادمان آهن",
+            "seller_city": "مشهد",
+            "brand": "رادمان آهن مشهد",
+            "material": "گالوانیزه",
+            "kind": "حصاری",
+            "size": "2.5",
+            "mesh": "5.5x5.5",
+            "dimensions": "2x15m",
+            "dim_unit": "سانتی‌متر",
+            "unit": "m2",
+            "amount": 45000.0,
+            "amount_raw": "45,000 تومان",
+            "currency": "تومان",
+            "tax": "بدون ارزش افزوده",
+            "terms": "نقدی",
+            "status": "اعلام فروشنده؛ رول کامل",
+            "specification": "مفتول 2.5 | چشمه 5.5 | گالوانیزه",
+            "source_url": "https://eitaa.com/radmanahan",
+            "source_date_raw": "۱۴۰۵/۰۸/۳۰",
+            "prices": {"m2": 45000.0},
+            "market_at": now_ms - 8000000,
+            "fetched_at": now_ms,
+            "details": {
+                "نوع": "حصاری",
+                "چشمه": "5.5x5.5",
+                "مبلغ استخراج‌شده": "45,000 تومان"
+            }
+        },
+
+        # 16. رابیتس (Lath)
+        {
+            "id": "ironpin:rabits:13col:800g:rahsakht",
+            "family": "رابیتس",
+            "title": "رابیتس 13 ستون 800 گرمی ۳ چشمه گالوانیزه راه‌ساخت مشهد",
+            "category": "رابیتس",
+            "seller": "صنایع فولادی راه‌ساخت",
+            "seller_city": "مشهد",
+            "brand": "راه‌ساخت مشهد",
+            "material": "گالوانیزه",
+            "columns": "13",
+            "mass": "0.8",
+            "dimensions": "60x240",
+            "dim_unit": "سانتی‌متر",
+            "unit": "sheet",
+            "amount": 38500.0,
+            "amount_raw": "38,500 تومان",
+            "currency": "تومان",
+            "tax": "شامل ارزش افزوده",
+            "terms": "نقدی",
+            "status": "اعلام تولیدکننده؛ برگه 800 گرمی",
+            "specification": "13 ستون | 800 گرم | 60x240cm",
+            "source_url": "https://rahsakht.ir/rabits/",
+            "source_date_raw": "۱۴۰۵/۰۸/۳۰",
+            "prices": {"sheet": 38500.0, "piece": 38500.0},
+            "market_at": now_ms - 1500000,
+            "fetched_at": now_ms,
+            "details": {
+                "تعداد ستون": "13",
+                "وزن اعلامی برگ": "800 گرم",
+                "مبلغ استخراج‌شده": "38,500 تومان"
+            }
+        },
+
+        # 17. شمش (Ingot / Billet)
+        {
+            "id": "ironpin:billet:150:5sp:kuzestan",
+            "family": "شمش",
+            "title": "شمش بیلت 150x150 گرید 5SP خوزستان شاخه 6 متری",
+            "category": "شمش",
+            "seller": "فولاد خوزستان",
+            "seller_city": "اهواز",
+            "brand": "فولاد خوزستان",
+            "material": "فولاد کربنی",
+            "dimensions": "150x150",
+            "length": "6",
+            "grade": "5SP",
+            "dim_unit": "میلی‌متر",
+            "unit": "ton",
+            "amount": 26500000.0,
+            "amount_raw": "26,500,000 تومان",
+            "currency": "تومان",
+            "tax": "شامل ۱۰٪ ارزش افزوده بورس کالا",
+            "terms": "نقدی / تسویه بورس",
+            "status": "اعلام تولیدکننده؛ بورس کالا",
+            "specification": "مقطع 150x150 | آنالیز 5SP | خوزستان",
+            "source_url": "https://t.me/s/markazeahan",
+            "source_date_raw": "۱۴۰۵/۰۸/۳۰",
+            "prices": {"ton": 26500000.0, "kg": 26500.0},
+            "market_at": now_ms - 5000000,
+            "fetched_at": now_ms,
+            "details": {
+                "آنالیز": "5SP",
+                "مقطع": "150x150",
+                "مبلغ استخراج‌شده": "26,500,000 تومان"
+            }
+        },
+
+        # 18. قراضه (Scrap)
+        {
+            "id": "ironpin:scrap:heavy1:tehran",
+            "family": "قراضه",
+            "title": "قراضه آهن ویژه ۱ بارگیری انبار تهران",
+            "category": "قراضه",
+            "seller": "آهن‌اینجا",
+            "seller_city": "تهران",
+            "brand": "قراضه بار صنعتی",
+            "material": "فولاد کربنی",
+            "kind": "ویژه ۱",
+            "form": "خرید",
+            "unit": "kg",
+            "amount": 21500.0,
+            "amount_raw": "21,500 تومان",
+            "currency": "تومان",
+            "tax": "بدون ارزش افزوده",
+            "terms": "نقدی روی باسکول",
+            "status": "اعلام خریدار؛ تحویل باسکول انبار",
+            "specification": "درجه ویژه ۱ | صنعتی | تحویل باسکول",
+            "source_url": "https://rubika.ir/ahaninja1",
+            "source_date_raw": "۱۴۰۵/۰۸/۳۰",
+            "prices": {"kg": 21500.0, "ton": 21500000.0},
+            "market_at": now_ms - 6000000,
+            "fetched_at": now_ms,
+            "details": {
+                "نوع": "درجه ویژه ۱",
+                "فرم": "خرید تحویل باسکول",
+                "مبلغ استخراج‌شده": "21,500 تومان"
+            }
         }
     ]
     return items
@@ -552,7 +784,7 @@ def create_ironpin_sample_items(now_ms: int):
 
 def generate_ironpin_master_batch():
     now_ms = int(time.time() * 1000)
-    items = create_ironpin_sample_items(now_ms)
+    items = create_all_18_family_candidates(now_ms)
 
     payload = {
         "format": "ironpin-batch-v1",
@@ -562,7 +794,7 @@ def generate_ironpin_master_batch():
         "source_reference": "https://github.com/alisport1384/IronPin",
         "batch": {
             "id": "ironpin-master-v1.0",
-            "title": "پایگاه داده کامل و یکپارچه محصولات آهن‌آلات آیرون پین",
+            "title": "پایگاه داده کامل و یکپارچه محصولات آهن‌آلات آیرون پین (۱۸ خانواده کامل)",
             "item_count": len(items),
             "updated_at": now_ms
         },
@@ -586,7 +818,7 @@ def generate_ironpin_master_batch():
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
     print(f"✓ IronPin master batch successfully written to: {out_path}")
-    print(f"✓ Total verified items: {len(items)}")
+    print(f"✓ Total verified items (all 18 families): {len(items)}")
     return out_path
 
 

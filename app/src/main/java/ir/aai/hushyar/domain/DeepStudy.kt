@@ -270,6 +270,36 @@ class DeepStudy(
                             fresh++
                         }
                     }
+                    // 3) کاندیدهای آیرون پین — اسکن محلی متون برای استخراج کالا، قیمت، تاریخ، جنس، شهر و مشخصات ۱۸ خانواده
+                    for (cand in IronPinScanner.scanText(page.text, page.url, clock())) {
+                        val claimText = "${cand.title} — ${if (cand.amountRaw.isNotBlank()) cand.amountRaw else "بدون قیمت صریح"} — فروشنده: ${cand.seller} (${cand.sellerCity}) — منبع: ${cand.sourceUrl}"
+                        val ironItem = KnowledgeItem(
+                            id = cand.id,
+                            topic = KnowledgeBank.topicKey("${cand.family} ${cand.title}"),
+                            question = "${cand.family} مشخصات و قیمت چیست",
+                            claim = claimText.take(600),
+                            category = cand.family,
+                            attribute = cand.kind,
+                            numericValue = cand.amount,
+                            unit = cand.unit,
+                            url = cand.sourceUrl,
+                            domain = ir.aai.hushyar.core.Html.domainOf(cand.sourceUrl).orEmpty(),
+                            confidence = 0.92,
+                            createdAt = clock(),
+                            lastVerifiedAt = clock(),
+                            ttlDays = 90,
+                            sourceCount = 1,
+                            layer = layer,
+                            tags = listOf("ironpin", "scanner:ironpin", cand.family, cand.sellerCity).filter { it.isNotBlank() }
+                        )
+                        if (!facts.containsKey(ironItem.claim)) {
+                            val result = runCatching { store(ironItem) }.getOrNull()
+                            if (result != null && result.decision != KnowledgeDecision.IGNORE) {
+                                facts[ironItem.claim] = ironItem
+                                fresh++
+                            }
+                        }
+                    }
                     // اگر صفحه خیلی کوتاه بود اما جمله‌ای نداشت، حداقل یک چانک کامل
                     if (page.text.length in 100..399 && learned == 0) {
                         val single = QwenRag.singleChunk(clean, page, layer, langTag, clock())

@@ -26,7 +26,7 @@ class TestIronPinMasterBatch(unittest.TestCase):
         self.assertIn("batch", data)
         self.assertIn("items", data)
         items = data["items"]
-        self.assertTrue(len(items) >= 12)
+        self.assertTrue(len(items) >= 18)
 
         # Verify essential IronPin schema fields per item
         required_fields = [
@@ -44,8 +44,12 @@ class TestIronPinMasterBatch(unittest.TestCase):
             self.assertTrue(item["amount"] > 0)
             self.assertTrue(item["source_url"].startswith("http"))
 
-        # Verify key steel families are present
-        expected_families = {"ورق", "میلگرد", "تیرآهن", "نبشی", "ناودانی", "پروفیل", "لوله", "بولت"}
+        # Verify ALL 18 steel families are present
+        expected_families = {
+            "ورق", "میلگرد", "تیرآهن", "نبشی", "ناودانی", "سپری",
+            "پروفیل", "لوله", "بولت", "میلگرد بستر", "تسمه", "چهارپهلو",
+            "مفتول", "مش جوشی", "توری", "رابیتس", "شمش", "قراضه"
+        }
         for fam in expected_families:
             self.assertIn(fam, families_found, f"Expected family {fam} not found in batch!")
 

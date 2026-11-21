@@ -300,6 +300,9 @@ class AndroidTools(
 
     override fun fetchPage(url: String, langTag: String): ExtractedPage? {
         val page = search.fetchPage(url, langTag)
+        if (page != null) {
+            runCatching { ir.aai.hushyar.domain.IronPinScanner.scanAndStore(page, repos) }
+        }
         repos.log(
             "web", "agent",
             if (page == null) "واکشی ناموفق" else "واکشی صفحه (${page.trust})",
