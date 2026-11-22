@@ -6,8 +6,44 @@ import qwenBatchBB9E from "../app/src/main/assets/qwen_batch_bb9e0626.json" asse
 const STEEL_FAMILIES = [
   "ورق", "میلگرد", "تیرآهن", "نبشی", "ناودانی", "سپری",
   "پروفیل", "لوله", "بولت", "تسمه", "چهارپهلو", "مفتول",
-  "مش جوشی", "توری", "رابیتس", "شمش", "قراضه", "میلگرد بستر"
+  "مش جوشی", "توری", "رابیتس", "شمش", "قراضه", "میلگرد بستر",
+  "تیرچه", "مواد اولیه فولاد"
 ];
+
+const KNOWLEDGE_FEEDS = {
+  hushyar_knowledge: "https://qwen.alisport0.qzz.io/api/hushyar",
+  qwen_knowledge: "https://qwen.alisport0.qzz.io/api/qwen",
+  report_all: "https://qwen.alisport0.qzz.io/api/report/all?target=ironpin",
+  ironpin_quotes: "https://qwen.alisport0.qzz.io/api/ironpin",
+  ironpin_sources: "https://qwen.alisport0.qzz.io/api/sources",
+  scanner_health: "https://qwen.alisport0.qzz.io/api/health",
+  scanner_panel: "https://qwen.alisport0.qzz.io/"
+};
+
+function directoryHtml() {
+  const feedRows = Object.entries(KNOWLEDGE_FEEDS)
+    .map(([id, url]) => `<tr><td>${id}</td><td><a href="${url}">${url}</a></td></tr>`)
+    .join("");
+  return `<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>لینک‌های دانش — IronPin × Qwen</title>
+<style>
+ body{font-family:system-ui,Tahoma,sans-serif;margin:2rem auto;max-width:52rem;padding:0 1rem;line-height:1.9;color:#122}
+ h1{font-size:1.4rem} table{width:100%;border-collapse:collapse;font-size:.95rem}
+ td,th{border:1px solid #ccd;padding:.5rem .7rem;text-align:left;word-break:break-all}
+ th{background:#eef2f7} a{color:#06c} .note{background:#fff8e6;border:1px solid #e7d9a0;padding:.7rem 1rem;border-radius:8px;font-size:.9rem}
+</style></head><body>
+<h1>لینک‌های دقیق دانش برای تغذیهٔ مدل</h1>
+<p class="note">هر لینک مستقیم و بدون توکن است؛ JSON فشرده و بدون تورفتگی برمی‌گرداند. رجیستری ماشینی: <code>GET /</code> با هدر <code>Accept: application/json</code>.</p>
+<table><tr><th>شناسه</th><th>لینک</th></tr>${feedRows}</table>
+<h1 style="font-size:1.1rem;margin-top:2rem">مسیرهای داخلی این ورکر</h1>
+<table><tr><th>مسیر</th><th>توضیح</th></tr>
+<tr><td>/api/report/batch/ironpin-master</td><td>بچ ۲۰ خانوادهٔ IronPin (ironpin-batch-v1)</td></tr>
+<tr><td>/api/report/batch/bb9e0626-ef04-4c81-a715-d494045b7a77</td><td>بچ Qwen (bb9e0626)</td></tr>
+<tr><td>POST /api/scan</td><td>اسکن زندهٔ متن (ironpin-scan-results-v1)</td></tr>
+</table></body></html>`;
+}
 
 const KNOWN_CITIES = [
   "مشهد", "اصفهان", "تهران", "تبریز", "شیراز", "اهواز",
@@ -115,7 +151,17 @@ export default {
       }
     }
 
-    // Route 4: Health Check & Directory
+    // Route 4: Health Check & Directory — HTML for browsers, JSON for APIs.
+    const accept = request.headers.get("accept") || "";
+    if (accept.includes("text/html")) {
+      return new Response(directoryHtml(), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "public, max-age=300"
+        }
+      });
+    }
     return jsonResponse({
       name: "IronPin & Qwen Master Scanner API (Cloudflare Worker)",
       status: "online",
@@ -127,15 +173,7 @@ export default {
       },
       // Registered knowledge feeds (2026-11-21): precise items+links so the
       // Houshyar/model pipeline can pull data directly from the scanner.
-      knowledge_feeds: {
-        hushyar_knowledge: "https://qwen.alisport0.qzz.io/api/hushyar",
-        qwen_knowledge: "https://qwen.alisport0.qzz.io/api/qwen",
-        report_all: "https://qwen.alisport0.qzz.io/api/report/all?target=ironpin",
-        ironpin_quotes: "https://qwen.alisport0.qzz.io/api/ironpin",
-        ironpin_sources: "https://qwen.alisport0.qzz.io/api/sources",
-        scanner_health: "https://qwen.alisport0.qzz.io/api/health",
-        scanner_panel: "https://qwen.alisport0.qzz.io/"
-      }
+      knowledge_feeds: KNOWLEDGE_FEEDS
     });
   }
 };

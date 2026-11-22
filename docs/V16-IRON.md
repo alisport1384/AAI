@@ -145,5 +145,6 @@
 | scanner-health | `https://qwen.alisport0.qzz.io/api/health` | `{ok, db}` |
 | scanner-panel | `https://qwen.alisport0.qzz.io/` | پنل گزارش‌ها |
 
+- **ورکر زندهٔ AAI** (`ironpin-qwen-scanner.qwen-rag.workers.dev`): در مرورگر (Accept: text/html) صفحهٔ HTML قابل‌کلیک با همان ۷ لینک نشان می‌دهد؛ با Accept: application/json پوشهٔ `knowledge_feeds` (نسخه 1.1).
 - تست: `selfhost/test_hushyar_backend.py::test_links_registry_lists_precise_feeds_with_auth` (۱۳/۱۳ سبز).
 - بچ مدل هم به‌روز شد: `ironpin_batch_master.json` اکنون **۲۲ آیتم / ۲۰ خانواده** (تیرچه + مواد اولیه فولاد اضافه شد؛ `scripts/test_ironpin_batch.py` سبز).
