@@ -102,15 +102,32 @@ jobs:
           fi
           gh release upload "$TAG" apk-out/*.apk apk-out/SHA256SUMS.txt --clobber
 
-      - name: Upload both APKs and checksums
+      - name: Upload ARM64 APK as a separate downloadable artifact
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: hushyar-debug-apk
-          path: |
-            apk-out/*.apk
-            apk-out/SHA256SUMS.txt
+          name: Hushyar-${{ env.AAI_VERSION }}-arm64-v8a
+          path: apk-out/Hushyar-${{ env.AAI_VERSION }}-arm64-v8a-debug.apk
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload ARMv7 APK as a separate downloadable artifact
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hushyar-${{ env.AAI_VERSION }}-armeabi-v7a
+          path: apk-out/Hushyar-${{ env.AAI_VERSION }}-armeabi-v7a-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload APK checksums as a separate artifact
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hushyar-${{ env.AAI_VERSION }}-checksums
+          path: apk-out/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload test reports
         if: always()
