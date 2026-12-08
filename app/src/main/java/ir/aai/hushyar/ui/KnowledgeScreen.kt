@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +42,8 @@ import kotlinx.coroutines.withContext
 fun KnowledgeScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.refreshData() }
     var topic by remember { mutableStateOf("") }
+    var hfDatasetUrl by remember { mutableStateOf(vm.huggingFaceDatasetUrl) }
+    var hfReadToken by remember { mutableStateOf("") }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> if (uri != null) vm.exportBackupToUri(vm.backupFiles.firstOrNull() ?: "", uri) }
 
     ScreenColumn {
@@ -66,6 +69,50 @@ fun KnowledgeScreen(vm: AppViewModel) {
                     OutlinedButton(onClick = { vm.reseedIronKnowledge() }, modifier = Modifier.weight(1f)) { Text("بازنصب دیتابیس") }
                 }
                 Text("یک‌بار کافی است؛ دفعات بعد فقط بازنصب برای به‌روزرسانی.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        // Hugging Face RAG dataset — private-token entry is optional and stored only in Android Keystore.
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("اتصال مستقیم RAG از Hugging Face", style = MaterialTheme.typography.titleSmall)
+                Text("آدرس پیش‌فرض به دیتاست AliErfun/aaip است. این مخزن خصوصی است؛ برای خواندنش توکن HF با مجوز Read لازم است. توکن در خود گوشی رمزگذاری می‌شود و به مخزن/بک‌آپ فرستاده نمی‌شود. فقط فایل‌های data/rag/*.jsonl خوانده می‌شوند و دانش موجود حذف نمی‌شود.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = hfDatasetUrl,
+                    onValueChange = { hfDatasetUrl = it },
+                    label = { Text("آدرس دیتاست یا شناسهٔ owner/repo") },
+                    placeholder = { Text("https://huggingface.co/datasets/AliErfun/aaip") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                OutlinedTextField(
+                    value = hfReadToken,
+                    onValueChange = { hfReadToken = it },
+                    label = { Text(if (vm.huggingFaceTokenConfigured) "توکن خواندن HF (ذخیره‌شده؛ برای جایگزینی پر کن)" else "توکن خواندن HF (برای دیتاست خصوصی لازم است)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                Text(vm.huggingFaceStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { if (vm.saveHuggingFaceConfig(hfDatasetUrl, hfReadToken)) hfReadToken = "" },
+                        enabled = hfDatasetUrl.isNotBlank() && !vm.loading,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("ذخیرهٔ اتصال") }
+                    Button(
+                        onClick = {
+                            if (vm.saveHuggingFaceConfig(hfDatasetUrl, hfReadToken)) {
+                                hfReadToken = ""
+                                vm.importHuggingFaceRag()
+                            }
+                        },
+                        enabled = hfDatasetUrl.isNotBlank() && !vm.loading,
+                        modifier = Modifier.weight(1f)
+                    ) { Text(if (vm.loading) "در حال دریافت…" else "افزودن RAG به دانش") }
+                }
+                if (vm.huggingFaceTokenConfigured) {
+                    OutlinedButton(onClick = { vm.clearHuggingFaceToken() }, enabled = !vm.loading, modifier = Modifier.fillMaxWidth()) { Text("پاک‌کردن توکن ذخیره‌شده از این گوشی") }
+                }
+                Text("همگام‌سازی تکراری بی‌خطر است؛ چانک‌ها با شناسهٔ پایدار به‌روزرسانی می‌شوند. منبع و فایل HF به‌عنوان استناد نگه داشته می‌شوند.", style = MaterialTheme.typography.labelSmall)
             }
         }
 

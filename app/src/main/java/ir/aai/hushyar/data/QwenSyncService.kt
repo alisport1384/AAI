@@ -33,6 +33,18 @@ class QwenSyncService : JobService() {
                         app.repos.log("qwen-sync", "system", "همگام‌سازی ۲۴ساعته ناموفق", e.message ?: e.javaClass.simpleName)
                         reschedule = true
                     }
+                    // Optional HF RAG is enabled only after the owner enters a read token in the app.
+                    // It is a separate additive import: scanner sync success/failure is independent.
+                    if (app.store.huggingFace.shouldAutoSync()) {
+                        val hf = ir.aai.hushyar.domain.HuggingFaceRag.fetchAndImport(
+                            app.repos, HuggingFaceHttpTransport(maxBytes = 10_000_000),
+                            app.store.huggingFace.datasetUrl(), app.store.huggingFace.readToken()
+                        )
+                        hf.onFailure { e ->
+                            app.repos.log("hf-rag", "system", "همگام‌سازی خودکار HF ناموفق", e.message ?: e.javaClass.simpleName)
+                            reschedule = true
+                        }
+                    }
                 }
             } catch (t: Throwable) {
                 reschedule = true

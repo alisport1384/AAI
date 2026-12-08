@@ -27,6 +27,9 @@ class Store(private val context: Context) {
     /** Optional HTTPS host and Keystore-sealed token; never included in backup.json. */
     val personalBackend: PrivateBackendSettings by lazy { PrivateBackendSettings(context) }
 
+    /** Optional private Hugging Face dataset; the read token is Keystore-sealed and excluded from backups. */
+    val huggingFace: HuggingFaceSettings by lazy { HuggingFaceSettings(context) }
+
     data class SelectedText(val title: String, val body: String, val kind: String)
 
     /** Read ONLY a file the user selected. Binary/PDF and oversized files are refused, never uploaded. */

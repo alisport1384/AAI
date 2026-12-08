@@ -18,6 +18,7 @@ import ir.aai.hushyar.data.BackupService
 import ir.aai.hushyar.data.CsvImporter
 import ir.aai.hushyar.data.HttpModelFetcher
 import ir.aai.hushyar.data.HttpUrlTransport
+import ir.aai.hushyar.data.HuggingFaceHttpTransport
 import ir.aai.hushyar.data.InstallResult
 import ir.aai.hushyar.data.LocalEngine
 import ir.aai.hushyar.data.ExportResult
@@ -130,6 +131,12 @@ class AppViewModel(
     var personalBackendPin by mutableStateOf(store.personalBackend.location().second)
         private set
     var personalBackendConfigured by mutableStateOf(store.personalBackend.enabled())
+        private set
+    var huggingFaceDatasetUrl by mutableStateOf(store.huggingFace.datasetUrl())
+        private set
+    var huggingFaceTokenConfigured by mutableStateOf(store.huggingFace.hasToken())
+        private set
+    var huggingFaceStatus by mutableStateOf(ir.aai.hushyar.domain.HuggingFaceRag.statusLine(repos))
         private set
     var personalDocuments by mutableStateOf<List<PersonalDocument>>(emptyList())
         private set
@@ -850,6 +857,37 @@ class AppViewModel(
         io({ ir.aai.hushyar.domain.IronSeed.reseed(repos) }) { count ->
             refreshSecondary()
             notice = "دیتابیس بازنصب شد: $count نکته."
+        }
+    }
+
+    // ---------- Hugging Face RAG: add dataset chunks to the same local Qwen knowledge store ----------
+    fun saveHuggingFaceConfig(datasetUrl: String, readToken: String): Boolean {
+        return runCatching {
+            ir.aai.hushyar.domain.HuggingFaceRag.parseDatasetRef(datasetUrl)
+            store.huggingFace.save(datasetUrl, readToken.takeIf { it.isNotBlank() })
+            huggingFaceDatasetUrl = store.huggingFace.datasetUrl()
+            huggingFaceTokenConfigured = store.huggingFace.hasToken()
+            notice = "تنظیمات دیتاست Hugging Face روی همین دستگاه ذخیره شد. توکن رمزگذاری شده و در بک‌آپ قرار نمی‌گیرد."
+        }.onFailure { notice = it.message ?: "ذخیرهٔ تنظیمات HF ناموفق بود" }.isSuccess
+    }
+
+    fun clearHuggingFaceToken() {
+        runCatching { store.huggingFace.clearToken(); huggingFaceTokenConfigured = false; notice = "توکن HF از دستگاه پاک شد." }
+            .onFailure { notice = it.message ?: "پاک‌کردن توکن HF ناموفق بود" }
+    }
+
+    fun importHuggingFaceRag() {
+        if (loading) return
+        io({
+            val url = store.huggingFace.datasetUrl()
+            val token = store.huggingFace.readToken()
+            ir.aai.hushyar.domain.HuggingFaceRag.fetchAndImport(
+                repos, HuggingFaceHttpTransport(maxBytes = 10_000_000), url, token
+            ).getOrThrow()
+        }) { result ->
+            huggingFaceStatus = ir.aai.hushyar.domain.HuggingFaceRag.statusLine(repos)
+            refreshSecondary()
+            notice = "HF RAG از ${result.repoId} اضافه شد: ${result.records} چانک از ${result.files} فایل (${result.imported} تازه، ${result.refreshed} به‌روز، ${result.ignored} تکراری)."
         }
     }
 
