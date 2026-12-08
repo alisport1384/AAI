@@ -36,8 +36,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -58,6 +59,8 @@ fun AskScreen(vm: AppViewModel) {
     var renameText by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val keyboardVisible = with(density) { WindowInsets.ime.getBottom(this) > 0 }
     val turns = vm.chatTurns
     val busy = vm.chatBusy || vm.loading
     val current = vm.chatThreads.firstOrNull { it.id == vm.selectedChatId }
@@ -97,6 +100,8 @@ fun AskScreen(vm: AppViewModel) {
                 TextButton(onClick = { confirmDelete = current.id }, enabled = !busy) { Text("حذف گفتگو", color = MaterialTheme.colorScheme.error) }
             }
         }
+        // Compact typing mode hides secondary panels and gives the keyboard + conversation more room.
+        if (!keyboardVisible) {
         // ویندو کانتنت — زمینهٔ همین گفتگو (حافظه کوتاه‌مدت)
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -130,6 +135,7 @@ fun AskScreen(vm: AppViewModel) {
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         HorizontalDivider()
+        }
 
         LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (turns.isEmpty()) item(key = "empty") {
@@ -147,10 +153,12 @@ fun AskScreen(vm: AppViewModel) {
             if (lastAnswer != null && !busy) item(key = "followups") { FollowUps(lastAnswer) { vm.ask(it) } }
         }
 
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = draft, onValueChange = { draft = it },
-                placeholder = { Text("پرسش را بنویس…") }, modifier = Modifier.weight(1f),
+                placeholder = { Text("پرسش را بنویس…") },
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                textStyle = MaterialTheme.typography.bodyLarge,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = MaterialTheme.colorScheme.onSurface,
                     unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -162,7 +170,11 @@ fun AskScreen(vm: AppViewModel) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { if (vm.ask(draft)) draft = "" })
             )
-            Button(onClick = { if (vm.ask(draft)) draft = "" }, enabled = draft.isNotBlank() && !busy) { Text("ارسال") }
+            Button(
+                onClick = { if (vm.ask(draft)) draft = "" },
+                enabled = draft.isNotBlank() && !busy,
+                modifier = Modifier.heightIn(min = 56.dp)
+            ) { Text("ارسال") }
         }
     }
 

@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import ir.aai.hushyar.AppViewModel
 import ir.aai.hushyar.core.Jalali
@@ -147,7 +148,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 Text("افزودن دیتابیس / منبع شخصی", style = MaterialTheme.typography.titleSmall)
                 Text("هر سایت با قالب {q} — مثلاً https://torob.com/search/?query={q} یا سایت آهن‌فروشی خودت.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(sourceTitle, { sourceTitle = it }, label = { Text("نام منبع") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(sourceUrl, { sourceUrl = it }, label = { Text("قالب جستجو (https://...{q})") }, placeholder = { Text("https://example.com/search?q={q}") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                OutlinedTextField(sourceUrl, { sourceUrl = it }, label = { Text("قالب جستجو (https://...{q})") }, placeholder = { Text("https://example.com/search?q={q}") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr), singleLine = true)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { sourceError = vm.addSource(sourceTitle, sourceUrl, "html").also { if (it == null) { sourceTitle = ""; sourceUrl = "" } } }, enabled = sourceTitle.isNotBlank() && sourceUrl.isNotBlank(), modifier = Modifier.weight(1f)) { Text("افزودن منبع") }
                     OutlinedButton(onClick = { vm.sweepEngines() }, modifier = Modifier.weight(1f)) { Text(if (vm.sweeping) "در حال پویش…" else "پویش") }
@@ -163,9 +164,9 @@ fun SettingsScreen(vm: AppViewModel) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("بک‌اند شخصی (اختیاری) — بدون API پولی", style = MaterialTheme.typography.titleSmall)
                 Body("بدون این سرور هم اپ کامل کار می‌کند. فقط «از اسنادم: ...» به سرور خودت می‌رود.")
-                OutlinedTextField(personalUrl, { personalUrl = it }, label = { Text("نشانی HTTPS سرور شخصی") }, placeholder = { Text("https://192.168.1.10:8765") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                OutlinedTextField(personalPin, { personalPin = it }, label = { Text("اثر انگشت SHA-256 (64 رقم)") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(personalToken, { personalToken = it }, label = { Text("کلید دسترسی (برای ثبت)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(personalUrl, { personalUrl = it }, label = { Text("نشانی HTTPS سرور شخصی") }, placeholder = { Text("https://192.168.1.10:8765") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr), singleLine = true)
+                OutlinedTextField(personalPin, { personalPin = it }, label = { Text("اثر انگشت SHA-256 (64 رقم)") }, modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr), singleLine = true)
+                OutlinedTextField(personalToken, { personalToken = it }, label = { Text("کلید دسترسی (برای ثبت)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr), singleLine = true)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { personalError = vm.savePersonalBackend(personalUrl, personalPin, personalToken).also { if (it == null) personalToken = "" } }, enabled = personalUrl.isNotBlank() && personalPin.isNotBlank() && personalToken.isNotBlank(), modifier = Modifier.weight(1f)) { Text("ثبت اتصال") }
                     OutlinedButton(onClick = vm::testPersonalBackend, enabled = vm.personalBackendConfigured, modifier = Modifier.weight(1f)) { Text("آزمون") }

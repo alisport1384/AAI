@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import ir.aai.hushyar.AppViewModel
@@ -82,6 +83,7 @@ fun KnowledgeScreen(vm: AppViewModel) {
                     onValueChange = { hfDatasetUrl = it },
                     label = { Text("آدرس دیتاست یا شناسهٔ owner/repo") },
                     placeholder = { Text("https://huggingface.co/datasets/AliErfun/aaip") },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 OutlinedTextField(
@@ -89,6 +91,7 @@ fun KnowledgeScreen(vm: AppViewModel) {
                     onValueChange = { hfReadToken = it },
                     label = { Text(if (vm.huggingFaceTokenConfigured) "توکن خواندن HF (ذخیره‌شده؛ برای جایگزینی پر کن)" else "توکن خواندن HF (برای دیتاست خصوصی لازم است)") },
                     visualTransformation = PasswordVisualTransformation(),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 Text(vm.huggingFaceStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

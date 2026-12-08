@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -28,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import ir.aai.hushyar.AppViewModel
 import ir.aai.hushyar.core.Text as Txt
@@ -43,10 +47,13 @@ enum class Tab(val label: String, val icon: String) {
 fun AppRoot(vm: AppViewModel) {
     var tab by remember { mutableStateOf(Tab.Ask) }
     val analysis = vm.analysis
+    val density = LocalDensity.current
+    val keyboardVisible = with(density) { WindowInsets.ime.getBottom(this) > 0 }
 
     Scaffold(
         bottomBar = {
-            NavigationBar {
+            // Hide the app tabs while typing: they steal a large part of the small keyboard viewport.
+            if (!keyboardVisible) NavigationBar {
                 Tab.entries.forEach { entry ->
                     NavigationBarItem(
                         selected = tab == entry,
@@ -58,7 +65,7 @@ fun AppRoot(vm: AppViewModel) {
             }
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(Modifier.fillMaxSize().padding(padding).imePadding()) {
             when {
                 analysis != null -> AnalysisScreen(analysis, vm::closeAnalysis)
                 tab == Tab.Ask -> AskScreen(vm)

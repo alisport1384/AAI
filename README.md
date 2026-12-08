@@ -1,4 +1,4 @@
-# هوشیار (AAI) — نسخهٔ 0.17.0
+# هوشیار (AAI) — نسخهٔ 0.17.1
 
 دستیار اندرویدیِ محلی با مدل GGUF اختیاری، جستجوی وب، انبار دانش SQLite و بازیابی RAG. نسخهٔ فعلی شامل اتصال اختیاری به دیتاست RAG در Hugging Face و دو APK جداگانه برای معماری‌های ARM است.
 
@@ -8,12 +8,12 @@
 
 ### انتشار فعلی
 
-- [APK — ARM64 (`arm64-v8a`)](https://github.com/alisport1384/AAI/releases/download/untagged-5bd3021db48e38a0e6e8/Hushyar-0.17.0-arm64-v8a-debug.apk)
-- [APK — ARMv7 32-bit (`armeabi-v7a`)](https://github.com/alisport1384/AAI/releases/download/untagged-5bd3021db48e38a0e6e8/Hushyar-0.17.0-armeabi-v7a-debug.apk)
-- [SHA-256 فایل‌ها](https://github.com/alisport1384/AAI/releases/download/untagged-5bd3021db48e38a0e6e8/SHA256SUMS.txt)
-- [صفحهٔ Draft Release](https://github.com/alisport1384/AAI/releases/tag/untagged-5bd3021db48e38a0e6e8)
+- [APK — ARM64 (`arm64-v8a`)](https://github.com/alisport1384/AAI/releases/download/v0.17.1/Hushyar-0.17.1-arm64-v8a-debug.apk)
+- [APK — ARMv7 32-bit (`armeabi-v7a`)](https://github.com/alisport1384/AAI/releases/download/v0.17.1/Hushyar-0.17.1-armeabi-v7a-debug.apk)
+- [SHA-256 فایل‌ها](https://github.com/alisport1384/AAI/releases/download/v0.17.1/SHA256SUMS.txt)
+- [صفحهٔ انتشار v0.17.1](https://github.com/alisport1384/AAI/releases/tag/v0.17.1)
 
-این APKها **Debug-signed** هستند، نه نسخهٔ انتشارِ امضاشده با کلید رسمی. Draft Release برای اعضای مخزن قابل‌مشاهده است؛ برای نصب، APK متناسب با پردازندهٔ گوشی را دانلود کن. مدل زبانی داخل APK نیست و در صورت نیاز جداگانه از داخل برنامه دریافت می‌شود.
+این APKها **Debug-signed** هستند، نه نسخهٔ انتشارِ امضاشده با کلید رسمی. برای نصب، APK متناسب با پردازندهٔ گوشی را بگیر. مدل زبانی داخل APK نیست و در صورت نیاز جداگانه از داخل برنامه دریافت می‌شود.
 
 ### بیلدهای بعدی در GitHub Actions
 
@@ -33,6 +33,7 @@
 - پایگاه دانش آفلاین IronPin برای آهن‌آلات و تحقیق موضوعی.
 - RAG واژگانی روی گوشی؛ چانک‌های دانش در همان انبار محلی جستجو می‌شوند.
 - گفت‌وگوهای ماندگار، بک‌آپ/بازیابی، و بک‌اند شخصیِ اختیاری.
+- رابط تایپ بهینه‌شده: هنگام بازبودن صفحه‌کلید، نوار تب‌ها و پنل‌های کمکی پنهان می‌شوند؛ فیلدهای URL/توکن چپ‌به‌راست‌اند و صفحه تا فیلد فعال قابل‌پیمایش می‌ماند.
 
 ## اتصال دیتاست Hugging Face RAG
 
