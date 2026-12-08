@@ -5,10 +5,10 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
-# Never run two builds of the same ref at once (duplicate downloads cause Maven 429s).
+# Serialize same-ref builds (duplicate downloads cause Maven 429s); don't cancel an active build.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   # Release draft assets are the fallback deliverable when Actions artifact quota is full.
@@ -23,6 +23,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # The Gradle build should not inherit a persisted write-capable Git credential.
+          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -87,20 +90,18 @@ jobs:
           (cd apk-out && sha256sum *.apk > SHA256SUMS.txt)
           cat apk-out/SHA256SUMS.txt
 
-      # GitHub Actions artifact storage can be exhausted by repeated ~26MB dual-ABI builds.
-      # Keep a private draft release as a quota-independent fallback, only after all APK checks pass.
-      - name: Save both APKs to a draft release
+      # Artifact storage can be exhausted by repeated ~26MB dual-ABI builds. Keep a run-specific
+      # draft as a fallback, and never upload CI output over a published version release/tag.
+      - name: Save both APKs to a run-specific draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="v${AAI_VERSION}"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --target "$GITHUB_SHA" \
-              --title "Hushyar ${AAI_VERSION} — two ABI debug builds (draft)" \
-              --notes "Validated APKs for armeabi-v7a and arm64-v8a. Draft release; publish only if intended."
-          fi
-          gh release upload "$TAG" apk-out/*.apk apk-out/SHA256SUMS.txt --clobber
+          TAG="ci-v${AAI_VERSION}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+            --title "Hushyar ${AAI_VERSION} — CI run ${GITHUB_RUN_NUMBER} (draft)" \
+            --notes "Validated debug APKs for armeabi-v7a and arm64-v8a. This isolated CI draft does not replace a published version release."
+          gh release upload "$TAG" apk-out/*.apk apk-out/SHA256SUMS.txt
 
       - name: Upload ARM64 APK as a separate downloadable artifact
         continue-on-error: true

@@ -339,6 +339,62 @@ class AndroidTools(
 object BackupService {
 
     data class Result(val file: File, val info: Backup.Info, val markdown: String)
+    data class KnowledgeImportResult(val info: Backup.Info, val stats: Repos.KnowledgeImportStats)
+    data class SettingsImportResult(val info: Backup.Info, val preferenceCount: Int, val replaced: Boolean)
+
+    fun createKnowledgeJson(
+        repos: Repos,
+        appVersion: String,
+        now: Long = System.currentTimeMillis()
+    ): Pair<String, Backup.Info> {
+        val json = Backup.encodeKnowledge(repos.knowledgeAllComplete(), appVersion, now)
+        return json to Backup.inspectKnowledge(json)
+    }
+
+    fun restoreKnowledge(
+        repos: Repos,
+        json: String,
+        replaceExisting: Boolean
+    ): KnowledgeImportResult {
+        val info = Backup.inspectKnowledge(json)
+        val items = Backup.decodeKnowledge(json)
+        val stats = repos.importKnowledge(items, replaceExisting)
+        return KnowledgeImportResult(info, stats)
+    }
+
+    fun createSettingsJson(
+        repos: Repos,
+        store: Store,
+        appVersion: String,
+        now: Long = System.currentTimeMillis()
+    ): Pair<String, Backup.Info> {
+        val (backendUrl, backendPin) = store.personalBackend.location()
+        val snapshot = Backup.SettingsSnapshot(
+            preferences = repos.settingsPreferences(),
+            huggingFaceDatasetUrl = store.huggingFace.datasetUrl(),
+            huggingFaceConfigured = store.huggingFace.isConfigured(),
+            personalBackendUrl = backendUrl,
+            personalBackendPin = backendPin
+        )
+        val json = Backup.encodeSettings(snapshot, appVersion, now)
+        return json to Backup.inspectSettings(json)
+    }
+
+    fun restoreSettings(
+        repos: Repos,
+        store: Store,
+        json: String,
+        replaceExisting: Boolean
+    ): SettingsImportResult {
+        val info = Backup.inspectSettings(json)
+        val settings = Backup.decodeSettings(json)
+        // Validate and commit the non-secret external settings first; SQLite preferences are
+        // applied transactionally. Keystore-protected tokens are intentionally never imported.
+        store.huggingFace.restoreConfig(settings.huggingFaceDatasetUrl, settings.huggingFaceConfigured)
+        store.personalBackend.restoreLocation(settings.personalBackendUrl, settings.personalBackendPin)
+        repos.restoreSettingsPreferences(settings.preferences, replaceExisting)
+        return SettingsImportResult(info, settings.preferences.size, replaceExisting)
+    }
 
     fun create(repos: Repos, store: Store, appVersion: String, now: Long = System.currentTimeMillis()): Pair<File, Backup.Info> {
         val result = createDetailed(repos, store, appVersion, now)

@@ -31,6 +31,17 @@ class HuggingFaceSettings(context: Context) {
         check(prefs.edit().remove(KEY_TOKEN).commit()) { "توکن ذخیره‌شده پاک نشد" }
     }
 
+    /** Restore only non-secret connection settings. A token is kept only for the same dataset URL. */
+    fun restoreConfig(datasetUrl: String, configured: Boolean) {
+        val clean = datasetUrl.trim()
+        require(clean.isNotBlank() && clean.length <= 2000 && clean.none { it.code < 32 }) {
+            "آدرس دیتاست معتبر نیست"
+        }
+        val editor = prefs.edit().putString(KEY_URL, clean).putBoolean(KEY_CONFIGURED, configured)
+        if (clean != datasetUrl()) editor.remove(KEY_TOKEN)
+        check(editor.commit()) { "تنظیمات Hugging Face بازیابی نشد" }
+    }
+
     private fun key(create: Boolean): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }

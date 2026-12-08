@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import ir.aai.hushyar.domain.PersonalBackendConfig
+import java.net.URI
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -48,6 +49,35 @@ class PrivateBackendSettings(private val context: Context) {
                 if (store.containsAlias(ALIAS)) store.deleteEntry(ALIAS)
             }
         }
+    }
+
+    /** Restore the public endpoint only; never import a token from an archive. */
+    fun restoreLocation(url: String, fingerprint: String) {
+        val cleanUrl = url.trim()
+        val cleanPin = fingerprint.trim().lowercase().replace(":", "")
+        val normalizedUrl: String
+        val normalizedPin: String
+        if (cleanUrl.isBlank() && cleanPin.isBlank()) {
+            normalizedUrl = ""
+            normalizedPin = ""
+        } else {
+            val uri = runCatching { URI(cleanUrl) }.getOrNull()
+            require(uri != null && uri.scheme?.lowercase() == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null &&
+                uri.rawQuery == null && uri.rawFragment == null &&
+                (uri.rawPath.isNullOrBlank() || uri.rawPath == "/") && uri.port <= 65535 &&
+                Regex("[0-9a-f]{64}").matches(cleanPin)) {
+                "نشانی یا اثر انگشت بک‌اند معتبر نیست"
+            }
+            normalizedUrl = uri.toString().trimEnd('/')
+            normalizedPin = cleanPin
+        }
+        val (oldUrl, oldPin) = location()
+        val keepExistingConnection = enabled() && prefs.getString("sealed-token", null) != null &&
+            oldUrl.trimEnd('/') == normalizedUrl && oldPin.lowercase().replace(":", "") == normalizedPin
+        val editor = prefs.edit().putBoolean("enabled", keepExistingConnection)
+        if (normalizedUrl.isBlank()) editor.remove("url").remove("pin")
+        else editor.putString("url", normalizedUrl).putString("pin", normalizedPin)
+        check(editor.commit()) { "نشانی بک‌اند بازیابی نشد" }
     }
 
     private fun getKey(create: Boolean): SecretKey {

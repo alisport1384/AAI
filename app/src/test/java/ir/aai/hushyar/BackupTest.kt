@@ -163,6 +163,7 @@ class BackupTest {
             lastVerifiedAt = 31_000L,
             sourceCount = 2,
             supersededById = "k2",
+            layer = "قیمت",
             tags = listOf("قیمت")
         )
         val json = Backup.encode(snapshot().copy(knowledge = listOf(knowledge)), "0.3.0", 40_000L)
@@ -173,7 +174,103 @@ class BackupTest {
         assertEquals("تومان", restored.unit)
         assertEquals("k2", restored.supersededById)
         assertEquals(2, restored.sourceCount)
+        assertEquals("قیمت", restored.layer)
         assertFalse(restored.fresh)
+    }
+
+    @Test
+    fun selectiveKnowledgeArchivePreservesEveryKnowledgeFieldAndChecksum() {
+        val item = KnowledgeItem(
+            id = "knowledge-001",
+            topic = "ورق گالوانیزه ۰٫۵",
+            question = "قیمت امروز چیست؟",
+            claim = "قیمت ثبت‌شده با منبع و زمان",
+            category = MemoryBank.CAT_FACT,
+            attribute = "price",
+            numericValue = 123456.75,
+            unit = "تومان",
+            url = "https://example.com/source",
+            domain = "example.com",
+            confidence = 0.91,
+            createdAt = 1_700_000_000_123L,
+            lastVerifiedAt = 1_700_000_100_456L,
+            ttlDays = 23,
+            sourceCount = 4,
+            supersededById = "knowledge-002",
+            layer = "قیمت",
+            tags = listOf("ورق", "گالوانیزه")
+        )
+        val json = Backup.encodeKnowledge(listOf(item), "0.17.1", 1_800_000_000_000L)
+        val info = Backup.inspectKnowledge(json)
+        assertEquals(Backup.KNOWLEDGE_SCHEMA, info.schema)
+        assertEquals(1, info.counts["knowledge"])
+        assertEquals(item, Backup.decodeKnowledge(json).single())
+        assertFalse(json.contains("preferences"))
+
+        val tampered = json.replace("قیمت ثبت‌شده", "قیمت دستکاری‌شده")
+        try {
+            Backup.inspectKnowledge(tampered)
+            fail("چک‌سام دانش باید تغییر را رد کند")
+        } catch (expected: Backup.BackupException) {
+            assertTrue(expected.message!!.contains("چک‌سام"))
+        }
+    }
+
+    @Test
+    fun settingsArchiveIsIndependentAndOmitsChatSelectionAndSecrets() {
+        val snapshot = Backup.SettingsSnapshot(
+            preferences = mapOf(
+                "local_model_id" to ir.aai.hushyar.domain.ModelCatalog.recommended.id,
+                "log.enabled" to "1",
+                "chat.active_id" to "chat-private",
+                "api_token" to "DO_NOT_EXPORT_THIS_SECRET",
+                "iron_seed_v2_full" to "1",
+                "qwen_batch_bb9e0626_seeded" to "1",
+                "engine_probe" to "diagnostic-cache"
+            ),
+            huggingFaceDatasetUrl = "https://huggingface.co/datasets/owner/repo",
+            huggingFaceConfigured = true,
+            personalBackendUrl = "https://backend.example.org",
+            personalBackendPin = "a".repeat(64)
+        )
+        val json = Backup.encodeSettings(snapshot, "0.17.1", 1_800_000_000_000L)
+        val info = Backup.inspectSettings(json)
+        val restored = Backup.decodeSettings(json)
+
+        assertEquals(Backup.SETTINGS_SCHEMA, info.schema)
+        assertEquals(2, info.counts["preferences"])
+        assertEquals(mapOf(
+            "local_model_id" to ir.aai.hushyar.domain.ModelCatalog.recommended.id,
+            "log.enabled" to "1"
+        ), restored.preferences)
+        assertEquals("https://huggingface.co/datasets/owner/repo", restored.huggingFaceDatasetUrl)
+        assertTrue(restored.huggingFaceConfigured)
+        assertEquals("https://backend.example.org", restored.personalBackendUrl)
+        assertEquals("a".repeat(64), restored.personalBackendPin)
+        assertFalse(json.contains("chat.active_id"))
+        assertFalse(json.contains("DO_NOT_EXPORT_THIS_SECRET"))
+        assertFalse(json.contains("iron_seed_v2_full"))
+        assertFalse(json.contains("qwen_batch_bb9e0626_seeded"))
+        assertFalse(json.contains("engine_probe"))
+
+        try {
+            Backup.decodeKnowledge(json)
+            fail("فایل تنظیمات نباید به‌عنوان دانش پذیرفته شود")
+        } catch (expected: Backup.BackupException) {
+            assertTrue(expected.message!!.contains("پشتیبانی"))
+        }
+    }
+
+    @Test
+    fun settingsArchiveRejectsCredentialKeysEvenWithAValidChecksum() {
+        val settings = Backup.SettingsSnapshot(
+            preferences = mapOf("hf_token" to "secret"),
+            huggingFaceDatasetUrl = "https://huggingface.co/datasets/owner/repo"
+        )
+        val json = Backup.encodeSettings(settings, "0.17.1", 10L)
+        assertFalse(json.contains("hf_token"))
+        assertFalse(json.contains("secret"))
+        assertTrue(Backup.decodeSettings(json).preferences.isEmpty())
     }
 
     @Test

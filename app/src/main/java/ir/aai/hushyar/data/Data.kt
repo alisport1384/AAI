@@ -603,6 +603,12 @@ class Repos(private val db: Db) {
             return out
         }
 
+    /** Unbounded read for lossless exports; UI/RAG callers should continue to use a bounded window. */
+    fun knowledgeAllComplete(): List<KnowledgeItem> =
+        db.readableDatabase.query("knowledge", null, null, null, null, null, "last_verified_at DESC").use { c ->
+            buildList { while (c.moveToNext()) add(readKnowledge(c)) }
+        }
+
     fun knowledgeByTopic(topic: String): List<KnowledgeItem> =
         db.readableDatabase.query("knowledge", null, "topic = ?", arrayOf(topic), null, null, "last_verified_at DESC").use { c ->
             val out = mutableListOf<KnowledgeItem>()
@@ -846,6 +852,48 @@ class Repos(private val db: Db) {
         val removed = db.writableDatabase.delete("knowledge", "id = ?", arrayOf(id)) > 0
         if (removed) audit("user", "knowledge.delete", id, "")
         return removed
+    }
+
+    data class KnowledgeImportStats(
+        val added: Int,
+        val updated: Int,
+        val removed: Int,
+        val totalAfter: Int
+    )
+
+    /**
+     * Import an already-validated archive without re-stamping or re-merging facts. A replace is
+     * scoped strictly to `knowledge`; a merge upserts by stable item id and preserves other tables.
+     */
+    fun importKnowledge(items: List<KnowledgeItem>, replaceExisting: Boolean): KnowledgeImportStats {
+        require(items.all { it.id.isNotBlank() } && items.map { it.id }.distinct().size == items.size) {
+            "شناسهٔ دانش خالی یا تکراری است"
+        }
+        val w = db.writableDatabase
+        var before = 0
+        var overlapping = 0
+        w.beginTransaction()
+        try {
+            val existingIds = mutableSetOf<String>()
+            w.query("knowledge", arrayOf("id"), null, null, null, null, null).use { c ->
+                while (c.moveToNext()) existingIds.add(c.getString(0))
+            }
+            before = existingIds.size
+            overlapping = items.count { it.id in existingIds }
+            if (replaceExisting) w.delete("knowledge", null, null)
+            for (item in items) {
+                w.insertWithOnConflict("knowledge", null, knowledgeValues(item), SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            w.setTransactionSuccessful()
+        } finally {
+            w.endTransaction()
+        }
+        audit("user", if (replaceExisting) "knowledge.restore.replace" else "knowledge.restore.merge", "${items.size}", "overlap=$overlapping")
+        return if (replaceExisting) {
+            KnowledgeImportStats(added = items.size, updated = 0, removed = before, totalAfter = countKnowledge())
+        } else {
+            KnowledgeImportStats(added = items.size - overlapping, updated = overlapping, removed = 0, totalAfter = countKnowledge())
+        }
     }
 
     /** "سریع / متعادل / عمیق" — the user's research budget. */
@@ -1172,6 +1220,37 @@ class Repos(private val db: Db) {
             out
         }
 
+    /** User settings only: conversation selection belongs to chat history, not settings. */
+    fun settingsPreferences(): Map<String, String> = Backup.safeSettingsPreferences(allPreferences())
+
+    /** Apply settings independently from the rest of the database, preserving chat selection. */
+    fun restoreSettingsPreferences(preferences: Map<String, String>, replaceExisting: Boolean) {
+        val safe = Backup.safeSettingsPreferences(preferences)
+        require(safe.size == preferences.size) { "تنظیمات شامل شناسهٔ گفتگو یا کلید محرمانه است" }
+        val w = db.writableDatabase
+        w.beginTransaction()
+        try {
+            if (replaceExisting) {
+                val oldSettingKeys = mutableListOf<String>()
+                w.query("preference", arrayOf("k"), null, null, null, null, null).use { c ->
+                    while (c.moveToNext()) oldSettingKeys.add(c.getString(0))
+                }
+                oldSettingKeys.filter { Backup.isSettingsPreferenceKey(it) }.forEach { key ->
+                    w.delete("preference", "k = ?", arrayOf(key))
+                }
+            }
+            for ((key, value) in safe) {
+                w.insertWithOnConflict("preference", null, ContentValues().apply {
+                    put("k", key)
+                    put("v", value)
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            w.setTransactionSuccessful()
+        } finally {
+            w.endTransaction()
+        }
+    }
+
     fun auditsAll(limit: Int = 2000): List<AuditEntry> = audits(limit)
 
     /** Everything the app knows, ready to be sealed by [Backup]. */
@@ -1180,7 +1259,7 @@ class Repos(private val db: Db) {
         activePackId = activePackId(),
         listings = listings(),
         memory = memoryAll(5000),
-        knowledge = knowledgeAll(5000),
+        knowledge = knowledgeAllComplete(),
         // v0.5 state belongs in the backup: a restored install that forgot every case, every proven
         // query and the plan cursor would start from zero while claiming to be a full restore.
         cases = casesAll(5000),

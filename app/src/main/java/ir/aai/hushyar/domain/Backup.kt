@@ -2,6 +2,7 @@ package ir.aai.hushyar.domain
 
 import ir.aai.hushyar.core.Json
 import ir.aai.hushyar.core.MiniJson
+import java.net.URI
 import java.security.MessageDigest
 
 /**
@@ -12,10 +13,24 @@ import java.security.MessageDigest
  */
 object Backup {
 
-    const val SCHEMA: String = "hushyar.backup/5"
+    const val SCHEMA: String = "hushyar.backup/6"
+    const val KNOWLEDGE_SCHEMA: String = "hushyar.knowledge/1"
+    const val SETTINGS_SCHEMA: String = "hushyar.settings/1"
+    const val ACTIVE_CHAT_PREFERENCE: String = "chat.active_id"
 
-    /** Older snapshots contain no conversation block, and remain restorable. */
-    val ACCEPTED_SCHEMAS: Set<String> = setOf(SCHEMA, "hushyar.backup/4", "hushyar.backup/3", "hushyar.backup/2")
+    /** v5 and earlier remain readable; v6 adds the previously omitted knowledge layer. */
+    val ACCEPTED_SCHEMAS: Set<String> = setOf(
+        SCHEMA, "hushyar.backup/5", "hushyar.backup/4", "hushyar.backup/3", "hushyar.backup/2"
+    )
+
+    data class SettingsSnapshot(
+        val preferences: Map<String, String> = emptyMap(),
+        val huggingFaceDatasetUrl: String = HuggingFaceRag.DEFAULT_DATASET,
+        val huggingFaceConfigured: Boolean = false,
+        /** The endpoint and certificate pin are not secrets. The Keystore token is never serialized. */
+        val personalBackendUrl: String = "",
+        val personalBackendPin: String = ""
+    )
 
     data class Snapshot(
         val packs: List<MarketPack> = emptyList(),
@@ -90,27 +105,7 @@ object Backup {
                     "createdAt" to MiniJson.num(item.createdAt)
                 )
             }),
-            "knowledge" to MiniJson.arr(snapshot.knowledge.map { item ->
-                MiniJson.obj(
-                    "id" to MiniJson.str(item.id),
-                    "topic" to MiniJson.str(item.topic),
-                    "question" to MiniJson.str(item.question),
-                    "claim" to MiniJson.str(item.claim),
-                    "category" to MiniJson.str(item.category),
-                    "attribute" to MiniJson.str(item.attribute ?: ""),
-                    "numericValue" to MiniJson.numOrNull(item.numericValue),
-                    "unit" to MiniJson.str(item.unit ?: ""),
-                    "url" to MiniJson.str(item.url),
-                    "domain" to MiniJson.str(item.domain),
-                    "confidence" to MiniJson.num(item.confidence),
-                    "createdAt" to MiniJson.num(item.createdAt),
-                    "lastVerifiedAt" to MiniJson.num(item.lastVerifiedAt),
-                    "ttlDays" to MiniJson.num(item.ttlDays),
-                    "sourceCount" to MiniJson.num(item.sourceCount),
-                    "supersededBy" to MiniJson.str(item.supersededById ?: ""),
-                    "tags" to MiniJson.strs(item.tags)
-                )
-            }),
+            "knowledge" to MiniJson.arr(snapshot.knowledge.map(::knowledgeJson)),
             "cases" to MiniJson.arr(snapshot.cases.map { case ->
                 MiniJson.obj(
                     "id" to MiniJson.str(case.id),
@@ -222,11 +217,140 @@ object Backup {
         return MiniJson.write(envelope, pretty = true)
     }
 
+    /** A selective, lossless knowledge export; no settings, chat, or unrelated tables are included. */
+    fun encodeKnowledge(
+        knowledge: List<KnowledgeItem>,
+        appVersion: String,
+        createdAt: Long,
+        schema: String = KNOWLEDGE_SCHEMA
+    ): String {
+        require(schema == KNOWLEDGE_SCHEMA) { "قالب پشتیبان دانش پشتیبانی نمی‌شود: $schema" }
+        require(knowledge.map { it.id }.all { it.isNotBlank() } && knowledge.map { it.id }.distinct().size == knowledge.size) {
+            "شناسهٔ دانش خالی یا تکراری است"
+        }
+        val data = MiniJson.obj("knowledge" to MiniJson.arr(knowledge.map(::knowledgeJson)))
+        return encodeEnvelope(schema, appVersion, createdAt, data, mapOf("knowledge" to knowledge.size))
+    }
+
+    /** A selective settings export; credentials and the active conversation are deliberately omitted. */
+    fun encodeSettings(
+        settings: SettingsSnapshot,
+        appVersion: String,
+        createdAt: Long,
+        schema: String = SETTINGS_SCHEMA
+    ): String {
+        require(schema == SETTINGS_SCHEMA) { "قالب پشتیبان تنظیمات پشتیبانی نمی‌شود: $schema" }
+        val preferences = safeSettingsPreferences(settings.preferences)
+        validateSettingsValues(preferences)
+        val datasetUrl = settings.huggingFaceDatasetUrl.trim()
+        require(datasetUrl.isNotBlank() && datasetUrl.length <= 2000 && datasetUrl.none { it.code < 32 }) {
+            "آدرس دیتاست Hugging Face در تنظیمات پشتیبان معتبر نیست"
+        }
+        runCatching { HuggingFaceRag.parseDatasetRef(datasetUrl) }
+            .getOrElse { throw BackupException("آدرس دیتاست Hugging Face معتبر نیست: ${it.message}") }
+        val endpoint = normalizeBackendLocation(settings.personalBackendUrl, settings.personalBackendPin)
+        val data = MiniJson.obj(
+            "preferences" to MiniJson.objOf(preferences.mapValues { MiniJson.str(it.value) }),
+            "huggingFace" to MiniJson.obj(
+                "datasetUrl" to MiniJson.str(datasetUrl),
+                "configured" to MiniJson.bool(settings.huggingFaceConfigured)
+            ),
+            "personalBackend" to MiniJson.obj(
+                "url" to MiniJson.str(endpoint.first),
+                "pin" to MiniJson.str(endpoint.second)
+            )
+        )
+        return encodeEnvelope(schema, appVersion, createdAt, data, mapOf("preferences" to preferences.size))
+    }
+
     /** Verifies schema + checksum and returns the header, without trusting the payload. */
-    fun inspect(json: String): Info {
+    fun inspect(json: String): Info = inspectEnvelope(json, ACCEPTED_SCHEMAS)
+
+    fun inspectKnowledge(json: String): Info {
+        val info = inspectEnvelope(json, setOf(KNOWLEDGE_SCHEMA))
+        val data = parse(json)["data"] ?: throw BackupException("بلوک data وجود ندارد")
+        val knowledgeBlock = data["knowledge"] as? Json.Arr
+            ?: throw BackupException("فایل دانش بلوک knowledge معتبر ندارد")
+        requireDeclaredCount(info, "knowledge", knowledgeBlock.items.size)
+        return info
+    }
+
+    fun inspectSettings(json: String): Info {
+        val info = inspectEnvelope(json, setOf(SETTINGS_SCHEMA))
+        val data = parse(json)["data"] ?: throw BackupException("بلوک data وجود ندارد")
+        val preferences = (data["preferences"] as? Json.Obj)?.fields
+            ?: throw BackupException("فایل تنظیمات بلوک preferences معتبر ندارد")
+        requireDeclaredCount(info, "preferences", preferences.size)
+        return info
+    }
+
+    fun decodeKnowledge(json: String): List<KnowledgeItem> {
+        inspectKnowledge(json)
+        val data = parse(json)["data"] ?: throw BackupException("بلوک data وجود ندارد")
+        val items = data["knowledge"]?.asObjects().orEmpty().map(::readKnowledgeJson)
+        if (items.any { it.id.isBlank() }) throw BackupException("دانسته‌ای با شناسهٔ خالی در فایل است")
+        if (items.map { it.id }.distinct().size != items.size) throw BackupException("شناسهٔ دانسته در فایل تکراری است")
+        return items
+    }
+
+    fun decodeSettings(json: String): SettingsSnapshot {
+        inspectSettings(json)
+        val data = parse(json)["data"] ?: throw BackupException("بلوک data وجود ندارد")
+        val prefsObject = data["preferences"] ?: throw BackupException("فایل تنظیمات بلوک preferences ندارد")
+        val preferences = prefsObject.fieldsOrEmpty.mapValues { (key, value) ->
+            value.asStringOrNull() ?: throw BackupException("مقدار تنظیمات «$key» متن نیست")
+        }
+        if (safeSettingsPreferences(preferences).size != preferences.size) {
+            throw BackupException("فایل تنظیمات شامل وضعیت داخلی، شناسهٔ گفتگو یا کلید محرمانه است")
+        }
+        validateSettingsValues(preferences)
+        val hf = data["huggingFace"] ?: throw BackupException("بخش Hugging Face در تنظیمات نیست")
+        val datasetUrl = hf["datasetUrl"]?.asStringOrNull()?.trim().orEmpty()
+        val configured = hf["configured"]?.asBoolOrNull()
+            ?: throw BackupException("وضعیت اتصال Hugging Face خوانا نیست")
+        if (datasetUrl.isBlank() || datasetUrl.length > 2000 || datasetUrl.any { it.code < 32 }) {
+            throw BackupException("آدرس دیتاست Hugging Face در فایل معتبر نیست")
+        }
+        runCatching { HuggingFaceRag.parseDatasetRef(datasetUrl) }
+            .getOrElse { throw BackupException("آدرس دیتاست Hugging Face معتبر نیست: ${it.message}") }
+
+        val backend = data["personalBackend"] ?: throw BackupException("بخش بک‌اند شخصی در تنظیمات نیست")
+        val endpoint = normalizeBackendLocation(
+            backend["url"]?.asStringOrNull().orEmpty(),
+            backend["pin"]?.asStringOrNull().orEmpty()
+        )
+        return SettingsSnapshot(
+            preferences = preferences,
+            huggingFaceDatasetUrl = datasetUrl,
+            huggingFaceConfigured = configured,
+            personalBackendUrl = endpoint.first,
+            personalBackendPin = endpoint.second
+        )
+    }
+
+    private fun encodeEnvelope(
+        schema: String,
+        appVersion: String,
+        createdAt: Long,
+        data: Json,
+        counts: Map<String, Int>
+    ): String {
+        val digest = sha256(MiniJson.write(data, pretty = false))
+        return MiniJson.write(MiniJson.obj(
+            "schema" to MiniJson.str(schema),
+            "createdAt" to MiniJson.num(createdAt),
+            "appVersion" to MiniJson.str(appVersion),
+            "sha256" to MiniJson.str(digest),
+            "counts" to MiniJson.objOf(counts.mapValues { MiniJson.num(it.value) }),
+            "data" to data
+        ), pretty = true)
+    }
+
+    private fun inspectEnvelope(json: String, acceptedSchemas: Set<String>): Info {
         val root = parse(json)
-        val schema = root["schema"]?.asStringOrNull() ?: throw BackupException("این فایل پشتیبان خوانا نیست: schema ندارد")
-        if (schema !in ACCEPTED_SCHEMAS) throw BackupException("نسخهٔ پشتیبان پشتیبانی نمی‌شود: $schema")
+        val schema = root["schema"]?.asStringOrNull()
+            ?: throw BackupException("این فایل پشتیبان خوانا نیست: schema ندارد")
+        if (schema !in acceptedSchemas) throw BackupException("نوع یا نسخهٔ پشتیبان پشتیبانی نمی‌شود: $schema")
         val data = root["data"] ?: throw BackupException("بلوک data وجود ندارد")
         val declared = root["sha256"]?.asStringOrNull() ?: throw BackupException("چک‌سام وجود ندارد")
         val actual = sha256(MiniJson.write(data, pretty = false))
@@ -241,6 +365,63 @@ object Backup {
             counts = counts,
             sha256 = actual
         )
+    }
+
+    private fun requireDeclaredCount(info: Info, key: String, actual: Int) {
+        val declared = info.counts[key] ?: throw BackupException("شمارش «$key» در سرآیند نیست")
+        if (declared != actual) throw BackupException("شمارش «$key» با محتوای فایل سازگار نیست")
+    }
+
+    /** Keep user settings, not navigation, cached diagnostics, seed markers, or credentials. */
+    fun safeSettingsPreferences(preferences: Map<String, String>): Map<String, String> =
+        preferences.filterKeys(::isSettingsPreferenceKey)
+
+    /** Used by replacement imports to leave non-setting runtime/seed state untouched. */
+    fun isSettingsPreferenceKey(key: String): Boolean =
+        key != ACTIVE_CHAT_PREFERENCE &&
+            key != "engine_probe" &&
+            !key.startsWith("qwen.") &&
+            !key.startsWith("qwen_batch_") &&
+            !key.startsWith("hf.rag.") &&
+            !key.startsWith("iron_seed_") &&
+            !isSensitivePreferenceKey(key)
+
+    private fun isSensitivePreferenceKey(key: String): Boolean {
+        val normalized = key.lowercase().replace(Regex("[^a-z0-9]"), "")
+        return listOf("token", "secret", "password", "passwd", "credential", "apikey", "authorization")
+            .any(normalized::contains)
+    }
+
+    private fun validateSettingsValues(preferences: Map<String, String>) {
+        preferences.forEach { (key, value) ->
+            if (key.isBlank() || key.length > 200 || value.length > 1_000_000 ||
+                key.any { it.code < 32 } || value.any { it.code == 0 }) {
+                throw BackupException("کلید یا مقدار تنظیمات معتبر نیست")
+            }
+        }
+        preferences["local_model_id"]?.let { id ->
+            if (id !in ModelCatalog.byId) throw BackupException("شناسهٔ مدل در تنظیمات پشتیبان ناشناخته است")
+        }
+        listOf("local_model_use", "direct_model", "log.enabled").forEach { key ->
+            preferences[key]?.let { if (it !in setOf("0", "1")) throw BackupException("مقدار «$key» باید ۰ یا ۱ باشد") }
+        }
+        preferences["research_depth"]?.let {
+            if (it !in setOf("quick", "balanced", "deep")) throw BackupException("عمق پژوهش در فایل تنظیمات معتبر نیست")
+        }
+    }
+
+    private fun normalizeBackendLocation(url: String, fingerprint: String): Pair<String, String> {
+        val cleanUrl = url.trim()
+        val cleanPin = fingerprint.trim().lowercase().replace(":", "")
+        if (cleanUrl.isBlank() && cleanPin.isBlank()) return "" to ""
+        val uri = runCatching { URI(cleanUrl) }.getOrNull()
+        if (uri?.scheme?.lowercase() != "https" || uri.host.isNullOrBlank() || uri.userInfo != null ||
+            uri.rawQuery != null || uri.rawFragment != null ||
+            (!uri.rawPath.isNullOrBlank() && uri.rawPath != "/") || uri.port > 65535 ||
+            !Regex("[0-9a-f]{64}").matches(cleanPin)) {
+            throw BackupException("نشانی یا اثر انگشت بک‌اند در تنظیمات پشتیبان معتبر نیست")
+        }
+        return uri.toString().trimEnd('/') to cleanPin
     }
 
     fun decode(json: String): Snapshot {
@@ -289,27 +470,7 @@ object Backup {
             )
         }
 
-        val knowledge = data["knowledge"]?.asObjects().orEmpty().map { row ->
-            KnowledgeItem(
-                id = row["id"]?.asStringOrNull() ?: throw BackupException("دانسته بدون id"),
-                topic = row["topic"]?.asStringOrNull() ?: "",
-                question = row["question"]?.asStringOrNull() ?: "",
-                claim = row["claim"]?.asStringOrNull() ?: "",
-                category = row["category"]?.asStringOrNull() ?: MemoryBank.CAT_FACT,
-                attribute = row["attribute"]?.asStringOrNull()?.takeIf { it.isNotBlank() },
-                numericValue = row["numericValue"]?.asDoubleOrNull(),
-                unit = row["unit"]?.asStringOrNull()?.takeIf { it.isNotBlank() },
-                url = row["url"]?.asStringOrNull() ?: "",
-                domain = row["domain"]?.asStringOrNull() ?: "",
-                confidence = row["confidence"]?.asDoubleOrNull() ?: 0.5,
-                createdAt = row["createdAt"]?.asLongOrNull() ?: 0L,
-                lastVerifiedAt = row["lastVerifiedAt"]?.asLongOrNull() ?: 0L,
-                ttlDays = row["ttlDays"]?.asIntOrNull() ?: KnowledgeBank.DEFAULT_TTL_DAYS,
-                sourceCount = row["sourceCount"]?.asIntOrNull() ?: 1,
-                supersededById = row["supersededBy"]?.asStringOrNull()?.takeIf { it.isNotBlank() },
-                tags = row["tags"]?.asStrings() ?: emptyList()
-            )
-        }
+        val knowledge = data["knowledge"]?.asObjects().orEmpty().map(::readKnowledgeJson)
 
         val cases = data["cases"]?.asObjects().orEmpty().map { row ->
             QaCase(
@@ -434,6 +595,54 @@ object Backup {
             preferences = data["preferences"]?.fieldsOrEmpty?.mapValues { it.value.asStringOrNull().orEmpty() } ?: emptyMap()
         )
     }
+
+    private fun knowledgeJson(item: KnowledgeItem): Json {
+        require(item.id.isNotBlank()) { "دانسته بدون شناسه صادر نمی‌شود" }
+        require(item.confidence.isFinite() && (item.numericValue?.isFinite() != false)) {
+            "مقدار عددی/اعتماد دانش باید متناهی باشد تا بی‌اتلاف ذخیره شود"
+        }
+        return MiniJson.obj(
+            "id" to MiniJson.str(item.id),
+            "topic" to MiniJson.str(item.topic),
+            "question" to MiniJson.str(item.question),
+            "claim" to MiniJson.str(item.claim),
+            "category" to MiniJson.str(item.category),
+            "attribute" to MiniJson.str(item.attribute ?: ""),
+            "numericValue" to MiniJson.numOrNull(item.numericValue),
+            "unit" to MiniJson.str(item.unit ?: ""),
+            "url" to MiniJson.str(item.url),
+            "domain" to MiniJson.str(item.domain),
+            "confidence" to MiniJson.num(item.confidence),
+            "createdAt" to MiniJson.num(item.createdAt),
+            "lastVerifiedAt" to MiniJson.num(item.lastVerifiedAt),
+            "ttlDays" to MiniJson.num(item.ttlDays),
+            "sourceCount" to MiniJson.num(item.sourceCount),
+            "supersededBy" to MiniJson.str(item.supersededById ?: ""),
+            "layer" to MiniJson.str(item.layer),
+            "tags" to MiniJson.strs(item.tags)
+        )
+    }
+
+    private fun readKnowledgeJson(row: Map<String, Json>): KnowledgeItem = KnowledgeItem(
+        id = row["id"]?.asStringOrNull() ?: throw BackupException("دانسته بدون id"),
+        topic = row["topic"]?.asStringOrNull() ?: "",
+        question = row["question"]?.asStringOrNull() ?: "",
+        claim = row["claim"]?.asStringOrNull() ?: "",
+        category = row["category"]?.asStringOrNull() ?: MemoryBank.CAT_FACT,
+        attribute = row["attribute"]?.asStringOrNull()?.takeIf { it.isNotBlank() },
+        numericValue = row["numericValue"]?.asDoubleOrNull(),
+        unit = row["unit"]?.asStringOrNull()?.takeIf { it.isNotBlank() },
+        url = row["url"]?.asStringOrNull() ?: "",
+        domain = row["domain"]?.asStringOrNull() ?: "",
+        confidence = row["confidence"]?.asDoubleOrNull() ?: 0.5,
+        createdAt = row["createdAt"]?.asLongOrNull() ?: 0L,
+        lastVerifiedAt = row["lastVerifiedAt"]?.asLongOrNull() ?: 0L,
+        ttlDays = row["ttlDays"]?.asIntOrNull() ?: KnowledgeBank.DEFAULT_TTL_DAYS,
+        sourceCount = row["sourceCount"]?.asIntOrNull() ?: 1,
+        supersededById = row["supersededBy"]?.asStringOrNull()?.takeIf { it.isNotBlank() },
+        layer = row["layer"]?.asStringOrNull().orEmpty(),
+        tags = row["tags"]?.asStrings() ?: emptyList()
+    )
 
     private fun parse(json: String): Json =
         runCatching { MiniJson.parse(json) }.getOrElse { throw BackupException("JSON معتبر نیست: ${it.message}") }

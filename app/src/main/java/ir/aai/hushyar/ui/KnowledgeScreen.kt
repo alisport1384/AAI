@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -16,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +47,23 @@ fun KnowledgeScreen(vm: AppViewModel) {
     var topic by remember { mutableStateOf("") }
     var hfDatasetUrl by remember { mutableStateOf(vm.huggingFaceDatasetUrl) }
     var hfReadToken by remember { mutableStateOf("") }
-    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> if (uri != null) vm.exportBackupToUri(vm.backupFiles.firstOrNull() ?: "", uri) }
+    var fullBackupToExport by remember { mutableStateOf<String?>(null) }
+    var knowledgeImportUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var showKnowledgeImportDialog by remember { mutableStateOf(false) }
+    val fullBackupExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val name = fullBackupToExport
+        if (uri != null && name != null) vm.exportBackupToUri(name, uri)
+        fullBackupToExport = null
+    }
+    val knowledgeExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) vm.exportKnowledgeToUri(uri)
+    }
+    val knowledgeImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            knowledgeImportUri = uri
+            showKnowledgeImportDialog = true
+        }
+    }
 
     ScreenColumn {
         SectionTitle("دانش")
@@ -178,16 +196,45 @@ fun KnowledgeScreen(vm: AppViewModel) {
 
         HorizontalDivider()
 
-        // ذخیره / بک‌آپ تمام دانش
-        SectionTitle("بک‌آپ دانش")
-        Text("تمام دانش (آفلاین + وب) را می‌توانی بیرون از اپ ذخیره کنی — ZIP با چک‌سام یا Markdown.", style = MaterialTheme.typography.bodySmall)
+        // Selective knowledge archive: saved straight to the location picked in Android's file picker.
+        SectionTitle("پشتیبان مستقل دانش")
+        Text(
+            "فایل JSON فقط همهٔ ردیف‌های دانش را با شناسه، لایه، منبع، تاریخ، تازگی، اعتماد، برچسب‌ها و چک‌سام SHA-256 نگه می‌دارد؛ تنظیمات و گفتگوها داخلش نیستند. هنگام ورود می‌توانی ادغام کنی یا فقط جدول دانش را جایگزین کنی.",
+            style = MaterialTheme.typography.bodySmall
+        )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { vm.backup() }, modifier = Modifier.weight(1f)) { Text("ساخت بک‌آپ (ZIP)") }
-            OutlinedButton(onClick = { vm.exportMarkdown() }, modifier = Modifier.weight(1f)) { Text("خروجی Markdown") }
+            Button(
+                onClick = { knowledgeExporter.launch("hushyar-knowledge-${System.currentTimeMillis()}.json") },
+                enabled = !vm.loading && !vm.chatBusy,
+                modifier = Modifier.weight(1f)
+            ) { Text("ذخیرهٔ دانش در فایل") }
+            OutlinedButton(
+                onClick = { knowledgeImporter.launch(arrayOf("application/json", "text/json", "text/plain", "*/*")) },
+                enabled = !vm.loading && !vm.chatBusy,
+                modifier = Modifier.weight(1f)
+            ) { Text("ورود دانش از فایل") }
+        }
+
+        // Existing full-app ZIP remains available for conversations, memory, preferences, and other app data.
+        SectionTitle("پشتیبان کامل برنامه")
+        Text("ZIP کامل، دانش و سایر داده‌های برنامه را کنار هم نگه می‌دارد. برای انتقال یک‌بارهٔ فقط دانش، از فایل مستقل بالا استفاده کن.", style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { vm.backup() }, enabled = !vm.loading && !vm.chatBusy, modifier = Modifier.weight(1f)) { Text("ساخت بک‌آپ (ZIP)") }
+            OutlinedButton(onClick = { vm.exportMarkdown() }, enabled = !vm.loading, modifier = Modifier.weight(1f)) { Text("خروجی Markdown") }
         }
         if (vm.backupFiles.isNotEmpty()) {
-            Text("بک‌آپ‌های روی گوشی: ${vm.backupFiles.joinToString("، ")}", style = MaterialTheme.typography.labelSmall)
-            OutlinedButton(onClick = { exporter.launch("hushyar-backup-${System.currentTimeMillis()}.zip") }, modifier = Modifier.fillMaxWidth()) { Text("ذخیرهٔ بک‌آپ بیرون از اپ") }
+            Text("بک‌آپ‌های کاملِ خصوصیِ اپ: ${vm.backupFiles.joinToString("، ")}", style = MaterialTheme.typography.labelSmall)
+            val latestZip = vm.backupFiles.firstOrNull { it.endsWith(".zip", ignoreCase = true) }
+            OutlinedButton(
+                onClick = {
+                    if (latestZip != null) {
+                        fullBackupToExport = latestZip
+                        fullBackupExporter.launch(latestZip)
+                    }
+                },
+                enabled = latestZip != null && !vm.loading,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("ذخیرهٔ ZIP کامل بیرون از اپ") }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { vm.refreshKnowledge() }, modifier = Modifier.weight(1f)) { Text("بروزرسانی کهنه‌ها") }
@@ -205,6 +252,37 @@ fun KnowledgeScreen(vm: AppViewModel) {
                     }
                 }
             }
+        }
+
+        if (showKnowledgeImportDialog && knowledgeImportUri != null) {
+            AlertDialog(
+                onDismissRequest = {
+                    showKnowledgeImportDialog = false
+                    knowledgeImportUri = null
+                },
+                title = { Text("ورود دانش از فایل") },
+                text = { Text("ادغام، دانش فعلی را نگه می‌دارد و ردیف‌های هم‌شناسه را از فایل به‌روز می‌کند. جایگزینی فقط جدول دانش را پاک و از فایل پر می‌کند؛ تنظیمات، گفتگوها و حافظه دست‌نخورده می‌مانند.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        knowledgeImportUri?.let { vm.importKnowledgeFromUri(it, replaceExisting = false) }
+                        showKnowledgeImportDialog = false
+                        knowledgeImportUri = null
+                    }) { Text("ادغام امن") }
+                },
+                dismissButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = {
+                            knowledgeImportUri?.let { vm.importKnowledgeFromUri(it, replaceExisting = true) }
+                            showKnowledgeImportDialog = false
+                            knowledgeImportUri = null
+                        }) { Text("جایگزینی") }
+                        TextButton(onClick = {
+                            showKnowledgeImportDialog = false
+                            knowledgeImportUri = null
+                        }) { Text("لغو") }
+                    }
+                }
+            )
         }
     }
 }

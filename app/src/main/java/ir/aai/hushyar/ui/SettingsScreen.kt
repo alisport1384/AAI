@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -21,6 +22,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,9 +49,25 @@ fun SettingsScreen(vm: AppViewModel) {
     var personalPin by remember { mutableStateOf(vm.personalBackendPin) }
     var personalToken by remember { mutableStateOf("") }
     var personalError by remember { mutableStateOf<String?>(null) }
+    var pendingSettingsUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var showSettingsRestoreDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(vm.personalBackendUrl, vm.personalBackendPin) {
+        personalUrl = vm.personalBackendUrl
+        personalPin = vm.personalBackendPin
+    }
 
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.restoreModelFromFile(uri) }
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> if (uri != null) vm.saveModelToFile(uri) }
+    val settingsExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) vm.exportSettingsToUri(uri)
+    }
+    val settingsImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            pendingSettingsUri = uri
+            showSettingsRestoreDialog = true
+        }
+    }
 
     ScreenColumn {
         SectionTitle("تنظیمات")
@@ -182,6 +200,31 @@ fun SettingsScreen(vm: AppViewModel) {
 
         HorizontalDivider()
 
+        // Settings backup is a separate, checksummed JSON file; no knowledge rows or secrets are included.
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("پشتیبان مستقل تنظیمات", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "فایل تنظیمات از دانش و گفتگو جداست و در محل انتخابی تو ذخیره می‌شود. توکن HF و کلید بک‌اند به‌دلیل امنیتی داخل فایل نیستند؛ برای اتصال روی دستگاه دیگر باید دوباره وارد شوند.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { settingsExporter.launch("hushyar-settings-${System.currentTimeMillis()}.json") },
+                        enabled = !vm.loading && !vm.chatBusy,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("ذخیرهٔ تنظیمات") }
+                    OutlinedButton(
+                        onClick = { settingsImporter.launch(arrayOf("application/json", "text/json", "text/plain", "*/*")) },
+                        enabled = !vm.loading && !vm.chatBusy,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("بازیابی تنظیمات") }
+                }
+            }
+        }
+
+        HorizontalDivider()
+
         // 5) تنظیمات عمومی اپ
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -194,6 +237,30 @@ fun SettingsScreen(vm: AppViewModel) {
                 Text("عمق پژوهش پیش‌فرض برای تب پرسش و دانش.", style = MaterialTheme.typography.labelSmall)
                 OutlinedButton(onClick = vm::resetAll, modifier = Modifier.fillMaxWidth()) { Text("پاک‌سازی کامل داده‌های گوشی") }
             }
+        }
+
+        if (showSettingsRestoreDialog && pendingSettingsUri != null) {
+            AlertDialog(
+                onDismissRequest = {
+                    showSettingsRestoreDialog = false
+                    pendingSettingsUri = null
+                },
+                title = { Text("بازیابی تنظیمات") },
+                text = { Text("تنظیمات فعلی برنامه جایگزین می‌شوند؛ دانش، حافظه، گفتگوها و مدل‌های فایل دست‌نخورده می‌مانند. توکن‌های امن از فایل منتقل نمی‌شوند.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingSettingsUri?.let { vm.importSettingsFromUri(it, replaceExisting = true) }
+                        showSettingsRestoreDialog = false
+                        pendingSettingsUri = null
+                    }) { Text("جایگزینی تنظیمات") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showSettingsRestoreDialog = false
+                        pendingSettingsUri = null
+                    }) { Text("لغو") }
+                }
+            )
         }
     }
 }

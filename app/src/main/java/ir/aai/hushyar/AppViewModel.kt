@@ -35,6 +35,7 @@ import ir.aai.hushyar.domain.AgentStep
 import ir.aai.hushyar.domain.AnalysisResult
 import ir.aai.hushyar.domain.Analyzer
 import ir.aai.hushyar.domain.Answer
+import ir.aai.hushyar.domain.Backup
 import ir.aai.hushyar.domain.ChatThread
 import ir.aai.hushyar.domain.ChatTurn
 import ir.aai.hushyar.domain.ConversationContext
@@ -1695,6 +1696,82 @@ class AppViewModel(
         }) { result ->
             notice = "ادغام شد: ${result.merged.size} رکورد، حذف تکراری: ${result.droppedIds.size}"
             refreshSecondary()
+        }
+    }
+
+    /** Save every knowledge row, with its metadata and checksum, directly to a user-chosen file. */
+    fun exportKnowledgeToUri(uri: android.net.Uri) {
+        if (loading || chatBusy) { notice = "تا پایان کار جاری برای ذخیرهٔ دانش صبر کن."; return }
+        io({
+            val (json, info) = BackupService.createKnowledgeJson(repos, BuildConfig.VERSION_NAME)
+            val bytes = store.writeText(uri, json)
+            require(bytes == json.toByteArray(Charsets.UTF_8).size.toLong()) { "فایل دانش کامل نوشته نشد" }
+            val verified = Backup.inspectKnowledge(store.readText(uri))
+            require(verified.sha256 == info.sha256 && verified.counts == info.counts) { "تأیید فایل ذخیره‌شده ناموفق بود" }
+            info to bytes
+        }) { (info, bytes) ->
+            notice = "دانش در فایل انتخاب‌شده ذخیره و دوباره بررسی شد: ${info.counts["knowledge"] ?: 0} رکورد، " +
+                "${ir.aai.hushyar.core.Text.num(bytes)} بایت، SHA-256 ${info.sha256.take(16)}…"
+        }
+    }
+
+    /** Import only the knowledge table. Merge is safe by default; replace never touches settings or chats. */
+    fun importKnowledgeFromUri(uri: android.net.Uri, replaceExisting: Boolean) {
+        if (loading || chatBusy) { notice = "تا پایان کار جاری برای ورود دانش صبر کن."; return }
+        io({ BackupService.restoreKnowledge(repos, store.readText(uri), replaceExisting) }) { result ->
+            val stats = result.stats
+            notice = if (replaceExisting) {
+                "دانش جایگزین شد: ${stats.totalAfter} رکورد وارد شد؛ ردیف‌های قبلی (${stats.removed}) فقط از جدول دانش حذف شدند. " +
+                    "تنظیمات، گفتگوها و فایل‌های دیگر دست‌نخورده‌اند."
+            } else {
+                "ورود دانش کامل شد: ${stats.added} تازه، ${stats.updated} هم‌شناسه جایگزین، " +
+                    "مجموع ${stats.totalAfter}. تنظیمات و گفتگوها دست‌نخورده‌اند."
+            }
+            refreshSecondary()
+        }
+    }
+
+    /** Export app preferences and non-secret connection locations, not the knowledge database. */
+    fun exportSettingsToUri(uri: android.net.Uri) {
+        if (loading || chatBusy) { notice = "تا پایان کار جاری برای ذخیرهٔ تنظیمات صبر کن."; return }
+        io({
+            val (json, info) = BackupService.createSettingsJson(repos, store, BuildConfig.VERSION_NAME)
+            val bytes = store.writeText(uri, json)
+            require(bytes == json.toByteArray(Charsets.UTF_8).size.toLong()) { "فایل تنظیمات کامل نوشته نشد" }
+            val verified = Backup.inspectSettings(store.readText(uri))
+            require(verified.sha256 == info.sha256 && verified.counts == info.counts) { "تأیید فایل تنظیمات ذخیره‌شده ناموفق بود" }
+            info to bytes
+        }) { (info, bytes) ->
+            notice = "تنظیمات در فایل انتخاب‌شده ذخیره و تأیید شد: ${info.counts["preferences"] ?: 0} مورد، " +
+                "${ir.aai.hushyar.core.Text.num(bytes)} بایت، SHA-256 ${info.sha256.take(16)}… " +
+                "توکن‌های دسترسی داخل فایل نیستند."
+        }
+    }
+
+    /** Restore settings without replacing knowledge, conversations, or the user's local model files. */
+    fun importSettingsFromUri(uri: android.net.Uri, replaceExisting: Boolean = true) {
+        if (loading || chatBusy) { notice = "تا پایان کار جاری برای بازیابی تنظیمات صبر کن."; return }
+        io({ BackupService.restoreSettings(repos, store, store.readText(uri), replaceExisting) }) { result ->
+            reloadBackend()
+            val modelId = repos.preference(KEY_MODEL_ID) ?: ModelCatalog.recommended.id
+            if (modelId != localModel.specId) engine.unload()
+            localModel = localModel.copy(
+                specId = modelId,
+                usingForAnswers = repos.preference(KEY_MODEL_USE) == "1"
+            )
+            directModel = repos.preference(KEY_DIRECT_MODEL) == "1"
+            researchDepth = repos.researchDepth()
+            personalBackendUrl = store.personalBackend.location().first
+            personalBackendPin = store.personalBackend.location().second
+            personalBackendConfigured = store.personalBackend.enabled()
+            personalDocuments = emptyList()
+            huggingFaceDatasetUrl = store.huggingFace.datasetUrl()
+            huggingFaceTokenConfigured = store.huggingFace.hasToken()
+            huggingFaceStatus = ir.aai.hushyar.domain.HuggingFaceRag.statusLine(repos)
+            refreshLocal()
+            refreshSecondary()
+            notice = "تنظیمات بازیابی شد (${result.preferenceCount} مورد؛ ${if (replaceExisting) "جایگزینی" else "ادغام"}). " +
+                "دانش و گفتگوها تغییر نکردند. توکن HF/بک‌اند در فایل نیست؛ در دستگاه دیگر باید دوباره وارد شود."
         }
     }
 

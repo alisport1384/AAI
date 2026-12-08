@@ -122,6 +122,41 @@ class Store(private val context: Context) {
     fun openInput(uri: Uri): java.io.InputStream? =
         context.contentResolver.openInputStream(uri)
 
+    /** Write a UTF-8 archive directly to the user-selected SAF destination. */
+    fun writeText(uri: Uri, text: String): Long {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        require(bytes.size.toLong() <= MAX_ARCHIVE_BYTES) { "فایل پشتیبان از سقف ۱۲۸ مگابایت بیشتر است" }
+        val output = openOutput(uri) ?: throw IllegalArgumentException("محل ذخیره باز نشد")
+        output.use { stream ->
+            stream.write(bytes)
+            stream.flush()
+        }
+        return bytes.size.toLong()
+    }
+
+    /** Bounded, strict UTF-8 read for selective knowledge/settings archives. */
+    fun readText(uri: Uri): String {
+        val input = openInput(uri) ?: throw IllegalArgumentException("فایل انتخاب‌شده باز نشد")
+        val bytes = input.use { stream ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                require(output.size().toLong() + read <= MAX_ARCHIVE_BYTES) {
+                    "فایل پشتیبان بیش از سقف ۱۲۸ مگابایت است"
+                }
+                output.write(buffer, 0, read)
+            }
+            output.toByteArray()
+        }
+        val decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        return try { decoder.decode(ByteBuffer.wrap(bytes)).toString() }
+        catch (_: Exception) { throw IllegalArgumentException("فایل پشتیبان UTF-8 معتبر نیست") }
+    }
+
     fun readBackup(uri: Uri): String {
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: throw IllegalArgumentException("فایل خوانده نشد")
@@ -151,6 +186,10 @@ class Store(private val context: Context) {
             .sortedBy { it.absolutePath }
             .map { it.relativeTo(root).path + " (" + it.length() / 1024 + " KB)" }
             .toList()
+
+    companion object {
+        private const val MAX_ARCHIVE_BYTES = 128L * 1024 * 1024
+    }
 
     private fun readme(stamp: String): String = buildString {
         appendLine("هوشیار — بستهٔ پشتیبان")
