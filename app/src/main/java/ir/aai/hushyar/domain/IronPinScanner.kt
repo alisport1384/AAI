@@ -57,8 +57,11 @@ object IronPinScanner {
 
         for ((idx, line) in lines.withIndex()) {
             val matchedFamily = STEEL_FAMILIES.firstOrNull { line.contains(it) } ?: continue
-            val price = PriceParser.extractToman(line)
-            val priceText = if (price != null) "${Text.faDigits(price.toInt().toString())} تومان" else ""
+            // Use the canonical parser result (Long in Toman); the removed extractToman/faDigits
+            // helpers no longer exist. Ambiguous or unitless amounts stay null rather than guessed.
+            val parsedPrice = PriceParser.parse(line)
+            val price = parsedPrice.irt
+            val priceText = price?.let { "${Text.num(it)} تومان" }.orEmpty()
 
             val city = KNOWN_CITIES.firstOrNull { line.contains(it) } ?: "نامشخص"
             val brand = extractBrand(line)
@@ -93,7 +96,7 @@ object IronPinScanner {
                     dimensions = extractDimensions(line),
                     grade = grade,
                     unit = if (line.contains("شاخه")) "piece" else if (line.contains("برگ")) "sheet" else "kg",
-                    amount = price,
+                    amount = price?.toDouble(),
                     amountRaw = priceText,
                     currency = if (price != null) "تومان" else "نامشخص",
                     sourceUrl = url,
