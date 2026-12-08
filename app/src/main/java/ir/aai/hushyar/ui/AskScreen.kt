@@ -36,9 +36,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -52,18 +55,26 @@ import ir.aai.hushyar.domain.Grounding
 
 /** تب پرسش: ویندو کانتنت + پرسش + تفکر سریع/عمیق */
 @Composable
-fun AskScreen(vm: AppViewModel) {
+fun AskScreen(vm: AppViewModel, onComposerFocusChanged: (Boolean) -> Unit) {
     var draft by rememberSaveable(vm.selectedChatId) { mutableStateOf("") }
+    var composerFocused by remember { mutableStateOf(false) }
     var showThreads by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     var renameText by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val keyboardVisible = with(density) { WindowInsets.ime.getBottom(this) > 0 }
+    val compactMode = composerFocused || keyboardVisible
     val turns = vm.chatTurns
     val busy = vm.chatBusy || vm.loading
     val current = vm.chatThreads.firstOrNull { it.id == vm.selectedChatId }
+
+    fun submitDraft() {
+        if (draft.isNotBlank() && !busy && vm.ask(draft)) draft = ""
+    }
 
     LaunchedEffect(vm.selectedChatId, turns.size, turns.lastOrNull()?.answer, turns.lastOrNull()?.failure) {
         if (turns.isNotEmpty()) listState.animateScrollToItem(turns.lastIndex)
@@ -92,16 +103,23 @@ fun AskScreen(vm: AppViewModel) {
                     }
                 }
             }
-            TextButton(onClick = vm::newChat, enabled = !busy) { Text("+ تازه") }
+            if (compactMode) {
+                TextButton(onClick = {
+                    keyboardController?.hide()
+                    focusManager.clearFocus(force = true)
+                }) { Text("پایان تایپ") }
+            } else {
+                TextButton(onClick = vm::newChat, enabled = !busy) { Text("+ تازه") }
+            }
         }
-        if (current != null) {
+        if (current != null && !compactMode) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { renameText = current.title; showRename = true }, enabled = !busy) { Text("تغییر عنوان") }
                 TextButton(onClick = { confirmDelete = current.id }, enabled = !busy) { Text("حذف گفتگو", color = MaterialTheme.colorScheme.error) }
             }
         }
         // Compact typing mode hides secondary panels and gives the keyboard + conversation more room.
-        if (!keyboardVisible) {
+        if (!compactMode) {
         // ویندو کانتنت — زمینهٔ همین گفتگو (حافظه کوتاه‌مدت)
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -153,28 +171,45 @@ fun AskScreen(vm: AppViewModel) {
             if (lastAnswer != null && !busy) item(key = "followups") { FollowUps(lastAnswer) { vm.ask(it) } }
         }
 
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = draft, onValueChange = { draft = it },
-                placeholder = { Text("پرسش را بنویس…") },
-                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                textStyle = MaterialTheme.typography.bodyLarge,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    cursorColor = MaterialTheme.colorScheme.primary,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant
-                ),
-                minLines = 1, maxLines = 5,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { if (vm.ask(draft)) draft = "" })
-            )
-            Button(
-                onClick = { if (vm.ask(draft)) draft = "" },
-                enabled = draft.isNotBlank() && !busy,
-                modifier = Modifier.heightIn(min = 56.dp)
-            ) { Text("ارسال") }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = { Text("پیامت را بنویس…") },
+                    modifier = Modifier.weight(1f).heightIn(min = 56.dp).onFocusChanged { state ->
+                        val focused = state.isFocused
+                        if (composerFocused != focused) {
+                            composerFocused = focused
+                            onComposerFocusChanged(focused)
+                        }
+                    },
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        cursorColor = MaterialTheme.colorScheme.primary,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    minLines = 1,
+                    maxLines = 4,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { submitDraft() })
+                )
+                Button(
+                    onClick = { submitDraft() },
+                    enabled = draft.isNotBlank() && !busy,
+                    modifier = Modifier.heightIn(min = 56.dp)
+                ) { Text("ارسال") }
+            }
         }
     }
 

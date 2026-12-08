@@ -46,18 +46,21 @@ enum class Tab(val label: String, val icon: String) {
 @Composable
 fun AppRoot(vm: AppViewModel) {
     var tab by remember { mutableStateOf(Tab.Ask) }
+    var composerFocused by remember { mutableStateOf(false) }
     val analysis = vm.analysis
     val density = LocalDensity.current
     val keyboardVisible = with(density) { WindowInsets.ime.getBottom(this) > 0 }
+    // Focus is the reliable signal on devices (notably some Samsung builds) where adjustResize
+    // resizes the window but WindowInsets.ime is reported as zero. Never let the tab bar cover input.
+    val typing = keyboardVisible || (tab == Tab.Ask && analysis == null && composerFocused)
 
     Scaffold(
         bottomBar = {
-            // Hide the app tabs while typing: they steal a large part of the small keyboard viewport.
-            if (!keyboardVisible) NavigationBar {
+            if (!typing) NavigationBar {
                 Tab.entries.forEach { entry ->
                     NavigationBarItem(
                         selected = tab == entry,
-                        onClick = { tab = entry },
+                        onClick = { tab = entry; composerFocused = false },
                         icon = { Text(entry.icon) },
                         label = { Text(entry.label) }
                     )
@@ -68,7 +71,7 @@ fun AppRoot(vm: AppViewModel) {
         Box(Modifier.fillMaxSize().padding(padding).imePadding()) {
             when {
                 analysis != null -> AnalysisScreen(analysis, vm::closeAnalysis)
-                tab == Tab.Ask -> AskScreen(vm)
+                tab == Tab.Ask -> AskScreen(vm, onComposerFocusChanged = { composerFocused = it })
                 tab == Tab.Knowledge -> KnowledgeScreen(vm)
                 tab == Tab.Settings -> SettingsScreen(vm)
             }
