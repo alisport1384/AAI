@@ -11,7 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  # Release draft assets are the fallback deliverable when Actions artifact quota is full.
+  contents: write
 
 jobs:
   build:
@@ -86,7 +87,23 @@ jobs:
           (cd apk-out && sha256sum *.apk > SHA256SUMS.txt)
           cat apk-out/SHA256SUMS.txt
 
+      # GitHub Actions artifact storage can be exhausted by repeated ~26MB dual-ABI builds.
+      # Keep a private draft release as a quota-independent fallback, only after all APK checks pass.
+      - name: Save both APKs to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="v${AAI_VERSION}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+              --title "Hushyar ${AAI_VERSION} — two ABI debug builds (draft)" \
+              --notes "Validated APKs for armeabi-v7a and arm64-v8a. Draft release; publish only if intended."
+          fi
+          gh release upload "$TAG" apk-out/*.apk apk-out/SHA256SUMS.txt --clobber
+
       - name: Upload both APKs and checksums
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: hushyar-debug-apk
@@ -97,6 +114,7 @@ jobs:
 
       - name: Upload test reports
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: unit-test-reports
