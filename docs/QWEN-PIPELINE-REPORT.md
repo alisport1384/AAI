@@ -97,7 +97,7 @@ index = faiss.IndexFlatIP(1024); index.add(vectors)
 | مرحله | دسکتاپ | گوشی AAI | فایل |
 |---|---|---|---|
 | HTML | `jsoup` / `BeautifulSoup` | `Html.mainText(html, 6000)` — حذف nav/script، نگه‌داشتن 6000 حرف معنادار | `core/Html.kt` + `Search.kt:PageExtractor` |
-| PDF | `PyMuPDF` | فعلاً پشتیبانی نمی‌شود (کاربر فقط HTML می‌فرستد) — مسیر ارتقا: `PdfRenderer` + `Tesseract` | `V15-HYBRID.md` |
+| PDF | `PyMuPDF` | فعلاً پشتیبانی نمی‌شود (کاربر فقط HTML می‌فرستد) — مسیر احتمالی آینده: `PdfRenderer` + `Tesseract` |
 | پاکسازی | `RecursiveCharacterTextSplitter` | `Text.normalize` + `Extractive.sentences` (جمله‌بندی فارسی/انگلیسی) | `core/Text.kt` |
 
 `PageExtractor` سه کار می‌کند: عنوان (200 حرف)، متن اصلی (6000 حرف)، و برچسب `trust` (`untrusted/hostile` via `InjectionGuard` — جلوی prompt-injection).
@@ -356,7 +356,7 @@ app/src/main/java/ir/aai/hushyar/
 |---|---|---|
 | بازیابی لغوی، بدون embedding | فارسیِ مترادف («ورق گالوانیزه» ≠ «galvanized sheet») امتیاز کم | `sqlite-vec` + `e5-small` 384d؛ scorer ترکیبی |
 | JNI temp ثابت | Qwen thinking/non-thinking تفکیک کامل نیست | expose `top_p/top_k/repeat_penalty` در `llama_jni.cpp` |
-| PDF/OCR ندارد | کاتالوگ PDF کارخانه خوانده نمی‌شود | `PdfRenderer` + `Tesseract fas` (V15-HYBRID) |
+| PDF/OCR ندارد | کاتالوگ PDF کارخانه خوانده نمی‌شود | پیاده‌سازی احتمالی آینده با `PdfRenderer` + `Tesseract fas` |
 | جدول IPE/UNP چند سطر | بقیه سایزها تقریب هندسی | واردات کاتالوگ CSV به `IronKnowledge` |
 | TTL ثابت | قیمت 45 روز، تعریف 180 روز — دستی | `KnowledgeBank` پویا per-category |
 
@@ -390,4 +390,4 @@ app/src/main/java/ir/aai/hushyar/
 | `/api/ironpin?since=<ms>` | ironpin-quotes-v1 + `cursor` | ردیف‌های قیمت ساخت‌یافته (بدون قیمت ندار)؛ since = incremental |
 | `/api/sources` | ironpin-sources-v1 | راستی‌آزمایی منبع هر ردیف |
 
-نگهبان اسکنر (`guardian.js`) سقف‌های روزانه را نگه می‌دارد؛ آیتم‌های هر فید همان شکلی‌اند که در `docs/تغییرات-نسخه.md` (qwenscanner) مستند شده. ثبت رسمی این لینک‌ها در هوشیار: `GET /v1/links` (بخش ۸ سند V16-IRON).
+نگهبان اسکنر (`guardian.js`) سقف‌های روزانه را نگه می‌دارد؛ آیتم‌های هر فید همان شکلی‌اند که در `docs/تغییرات-نسخه.md` (qwenscanner) مستند شده. فهرست عمومی فیدها در `cloudflare/index.js` و پاسخ `knowledge_feeds` ورکر ثبت شده است؛ اتصال سرور خصوصی اپ در نسخهٔ ۰٫۱۷٫۲ حذف شده و روی اسکنر اثری ندارد.

@@ -129,11 +129,10 @@
 
 ## 8) فیدهای زندهٔ ثبت‌شده در هوشیار (درخواست ۳ — ۲۱ آبان ۱۴۰۵)
 
-برای اینکه هوشیار «با دقت» بداند هر آیتم و لینک کجاست و بتواند راحت به مدل دیتا بدهد:
+فیدهای آنلاین اسکنر در سرویس عمومی آن نگهداری می‌شوند؛ این مسیر از اتصال سرور خصوصی اپ مستقل است.
 
-- **`GET /v1/links`** در `selfhost/hushyar_backend.py` (پشت همان Bearer) → `KNOWLEDGE_FEEDS` با شناسه، عنوان، URL، فرمت، شرح آیتم‌ها و پارامترها.
-- **مسیر تغذیه:** فید را بگیر (مرورگر/اپ/اسکریپت) → `POST /v1/documents` (kind=knowledge) → `POST /v1/query`؛ پاسخ extractive با citation. خود بک‌اند هرگز URL بیرونی را نمی‌کشد (قید offline در docstring).
-- **پوشهٔ عمومی ورکر AAI** (`cloudflare/index.js`) هم همین لینک‌ها را در `knowledge_feeds` مسیر ریشه‌ای ثبت کرده است.
+- **پوشهٔ عمومی ورکر AAI** (`cloudflare/index.js`) لینک‌ها را در `knowledge_feeds` ثبت می‌کند.
+- نسخهٔ ۰٫۱۷٫۲ اتصال خصوصی و API اسناد داخل اپ را حذف کرده است؛ فیدهای عمومی اسکنر زیر همچنان باقی‌اند.
 
 | شناسه | لینک | فرمت / آیتم |
 |---|---|---|
@@ -146,5 +145,4 @@
 | scanner-panel | `https://qwen.alisport0.qzz.io/` | پنل گزارش‌ها |
 
 - **ورکر زندهٔ AAI** (`ironpin-qwen-scanner.qwen-rag.workers.dev`): در مرورگر (Accept: text/html) صفحهٔ HTML قابل‌کلیک با همان ۷ لینک نشان می‌دهد؛ با Accept: application/json پوشهٔ `knowledge_feeds` (نسخه 1.1).
-- تست: `selfhost/test_hushyar_backend.py::test_links_registry_lists_precise_feeds_with_auth` (۱۳/۱۳ سبز).
 - بچ مدل هم به‌روز شد: `ironpin_batch_master.json` اکنون **۲۲ آیتم / ۲۰ خانواده** (تیرچه + مواد اولیه فولاد اضافه شد؛ `scripts/test_ironpin_batch.py` سبز).

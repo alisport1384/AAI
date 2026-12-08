@@ -97,7 +97,7 @@ python3 scripts/train_qwen3_persian.py \
 ### منبع دادهٔ تازه برای آموزش/ارزیابی (ثبت‌شده در هوشیار)
 
 - فید زندهٔ دانش اسکنر: `https://qwen.alisport0.qzz.io/api/qwen` (qwen-knowledge-v1، `feed=qwen-model`) — ردیف‌های definition/calculation/price با claim و source_url.
-- نسخهٔ هوشیار: `https://qwen.alisport0.qzz.io/api/hushyar`؛ لیست کامل لینک‌ها: `GET /v1/links` بک‌اند هوشیار (سند V16-IRON بخش ۸).
+- فهرست عمومی فیدها از پاسخ `knowledge_feeds` اسکنر در `cloudflare/index.js` می‌آید؛ این سرویس مستقل از اپ اندروید است و با حذف اتصال خصوصی اپ تغییری نکرده است.
 - هشدار کیفیت: فقط ردیف‌های دارای `source_url` و `last_verified_at` برای ساخت دیتاست استفاده شوند؛ قیمتِ بدون منبع وارد دیتاست نشود.
 
 ---

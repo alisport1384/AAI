@@ -19,8 +19,8 @@ android {
         applicationId = "ir.aai.hushyar"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "0.17.1"
+        versionCode = 27
+        versionName = "0.17.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         if (ciAbi != null) {
             ndk { abiFilters.add(ciAbi) }

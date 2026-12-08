@@ -27,7 +27,6 @@ import ir.aai.hushyar.data.ModelInstaller
 import ir.aai.hushyar.data.ModelTransfer
 import ir.aai.hushyar.data.ModelStore
 import ir.aai.hushyar.data.ProactiveRunner
-import ir.aai.hushyar.data.PersonalBackendClient
 import ir.aai.hushyar.data.Repos
 import ir.aai.hushyar.data.Store
 import ir.aai.hushyar.domain.Agent
@@ -41,9 +40,7 @@ import ir.aai.hushyar.domain.ChatTurn
 import ir.aai.hushyar.domain.ConversationContext
 import ir.aai.hushyar.domain.ConversationResolution
 import ir.aai.hushyar.domain.PurchaseComposer
-import ir.aai.hushyar.domain.PersonalBackendConfig
-import ir.aai.hushyar.domain.PersonalDocument
-import ir.aai.hushyar.domain.PrivateRoute
+import ir.aai.hushyar.domain.LocalCommandRoute
 import ir.aai.hushyar.domain.SafeCalculator
 import ir.aai.hushyar.domain.AgentOutcome
 import ir.aai.hushyar.domain.AttributeExtractor
@@ -126,20 +123,11 @@ class AppViewModel(
         private set
     var chatBusy by mutableStateOf(true)
         private set
-    /** Optional owner-run service; settings are private, token is Keystore-encrypted and not backed up. */
-    var personalBackendUrl by mutableStateOf(store.personalBackend.location().first)
-        private set
-    var personalBackendPin by mutableStateOf(store.personalBackend.location().second)
-        private set
-    var personalBackendConfigured by mutableStateOf(store.personalBackend.enabled())
-        private set
     var huggingFaceDatasetUrl by mutableStateOf(store.huggingFace.datasetUrl())
         private set
     var huggingFaceTokenConfigured by mutableStateOf(store.huggingFace.hasToken())
         private set
     var huggingFaceStatus by mutableStateOf(ir.aai.hushyar.domain.HuggingFaceRag.statusLine(repos))
-        private set
-    var personalDocuments by mutableStateOf<List<PersonalDocument>>(emptyList())
         private set
     var notice by mutableStateOf<String?>(null)
         private set
@@ -271,7 +259,6 @@ class AppViewModel(
     @Volatile private var sourceEpoch = 0
 
     private val search = SearchCore(HttpUrlTransport(), engines = Engines.all)
-    private val privateBackend = PersonalBackendClient()
     private val tools = AndroidTools(repos, store, search)
     private val proactive = ProactiveRunner(repos, tools)
 
@@ -309,86 +296,6 @@ class AppViewModel(
         directiveText = directive.trim()
         repos.audit("user", "backend.save", "goal", goal.trim().take(120))
         notice = "هدف، محیط و پرامپت کلی ذخیره شد."
-    }
-
-    /** Connecting is optional and explicit; neither chat nor documents are uploaded automatically. */
-    fun savePersonalBackend(url: String, pin: String, token: String): String? {
-        val config = try { PersonalBackendConfig.of(url, pin, token) }
-            catch (error: IllegalArgumentException) { return error.message ?: "نشانی یا کلید معتبر نیست" }
-        if (loading || chatBusy) return "برای پایان کار جاری صبر کن"
-        io({ store.personalBackend.save(config); Unit }) {
-            personalBackendUrl = config.baseUrl
-            personalBackendPin = config.pinSha256
-            personalBackendConfigured = true
-            personalDocuments = emptyList()
-            notice = "بک‌اند شخصی روی همین دستگاه ثبت شد؛ با «آزمون اتصال» گواهی و کلید را بررسی کن. گفتگوهای عادی همچنان روی دستگاه‌اند."
-        }
-        return null
-    }
-
-    fun disconnectPersonalBackend() {
-        if (loading || chatBusy) return
-        io({ store.personalBackend.clear(); Unit }) {
-            personalBackendUrl = ""
-            personalBackendPin = ""
-            personalBackendConfigured = false
-            personalDocuments = emptyList()
-            notice = "اتصال و کلید از گوشی حذف شدند. اسنادِ بارگذاری‌شده روی سرور شخصی پاک نشده‌اند."
-        }
-    }
-
-    fun testPersonalBackend() {
-        if (!personalBackendConfigured || loading || chatBusy) return
-        io({ privateBackend.health(store.personalBackend.read() ?: error("ابتدا بک‌اند شخصی را ثبت کن")) }) {
-            notice = it
-        }
-    }
-
-    /** Document requests and uploads are scoped to the *selected* conversation. */
-    fun refreshPersonalDocuments() {
-        val threadId = selectedChatId
-        if (!personalBackendConfigured || threadId == null) {
-            personalDocuments = emptyList()
-            return
-        }
-        if (loading || chatBusy) return
-        io({ privateBackend.list(store.personalBackend.read() ?: error("بک‌اند تنظیم نشده"), threadId) }) {
-            if (selectedChatId == threadId) personalDocuments = it
-        }
-    }
-
-    fun indexPersonalDocument(uri: android.net.Uri) {
-        val threadId = selectedChatId
-        if (threadId == null) { notice = "اول یک گفت‌وگو بساز؛ سند فقط به همان گفتگو تعلق می‌گیرد."; return }
-        if (!personalBackendConfigured) { notice = "اول بک‌اند شخصی را ثبت کن."; return }
-        if (loading || chatBusy) { notice = "تا پایان کار جاری صبر کن."; return }
-        io({
-            val selected = store.selectedText(uri)
-            selected.title to privateBackend.index(store.personalBackend.read() ?: error("بک‌اند تنظیم نشده"),
-                threadId, selected.title, selected.body, selected.kind)
-        }) { (name, result) ->
-            notice = if (result.duplicate) "«$name» قبلاً در همین گفتگو نمایه شده بود."
-                else "«$name» در ${Text.num(result.chunks.toLong())} بخش روی سرور شخصی نمایه شد."
-            refreshPersonalDocuments()
-        }
-    }
-
-    fun removePersonalDocument(id: String) {
-        val threadId = selectedChatId ?: return
-        if (!personalBackendConfigured || loading || chatBusy) return
-        io({ privateBackend.delete(store.personalBackend.read() ?: error("بک‌اند تنظیم نشده"), threadId, id) }) { deleted ->
-            notice = if (deleted) "سند از بک‌اند شخصی حذف شد." else "سند در این گفتگو پیدا نشد."
-            refreshPersonalDocuments()
-        }
-    }
-
-    fun purgePersonalThread() {
-        val threadId = selectedChatId ?: return
-        if (!personalBackendConfigured || loading || chatBusy) return
-        io({ privateBackend.purgeThread(store.personalBackend.read() ?: error("بک‌اند تنظیم نشده"), threadId) }) { count ->
-            personalDocuments = emptyList()
-            notice = "${Text.num(count.toLong())} سند همین گفتگو از سرور شخصی حذف شد؛ گفتگوهای دیگر دست‌نخورده‌اند."
-        }
     }
 
     /** The one string the local model sees before its own rules (v0.12). */
@@ -1124,7 +1031,6 @@ class AppViewModel(
     }
 
     private fun showChat(snapshot: ChatSnapshot, keepDiagnostics: Boolean = false) {
-        if (selectedChatId != snapshot.selected) personalDocuments = emptyList()
         chatThreads = snapshot.threads
         selectedChatId = snapshot.selected
         chatTurns = snapshot.turns
@@ -1206,9 +1112,9 @@ class AppViewModel(
                 runCatching {
                     val generator = if (localModel.usingForAnswers && engine.ready) engine else null
                     // When directModel is on, skip web search/grounding and ask the local model directly.
-                    // Explicit commands (حساب کن: / از اسناد من:) still keep their own path.
-                    val directAnswer = if (directModel && PrivateRoute.calculate(text) == null &&
-                        PrivateRoute.documents(text) == null && engine.ready) {
+                    // Local calculations and the retired document prefix are handled without model/web rewriting.
+                    val directAnswer = if (directModel && LocalCommandRoute.calculate(text) == null &&
+                        LocalCommandRoute.removedDocumentsRequest(text) == null && engine.ready) {
                         val gen = ir.aai.hushyar.domain.LocalChatter(engine, localModel.spec)
                             .reply(text, "fa", start.history)
                         if (gen.ok) {
@@ -1221,12 +1127,14 @@ class AppViewModel(
                         } else null
                     } else null
                     // Explicit tools must not be rewritten into another product or sent to a model.
-                    val resolution = if (PrivateRoute.calculate(text) != null || PrivateRoute.documents(text) != null)
+                    val resolution = if (LocalCommandRoute.calculate(text) != null ||
+                        LocalCommandRoute.removedDocumentsRequest(text) != null)
                         ConversationResolution(text)
                     else ConversationContext.resolve(text, start.threadId, start.history, generator, localModel.spec)
                         .copy(directAnswer = directAnswer ?: null)
                     val purchase = if (resolution.directAnswer == null &&
-                        PrivateRoute.calculate(text) == null && PrivateRoute.documents(text) == null)
+                        LocalCommandRoute.calculate(text) == null &&
+                        LocalCommandRoute.removedDocumentsRequest(text) == null)
                         PurchaseComposer.plan(text, resolution.effectiveQuestion, start.threadId,
                             start.history, resolution.usedHistory) else null
                     val outcome = resolution.directAnswer?.let { AgentOutcome(it, emptyList(), emptyList()) }
@@ -1237,7 +1145,7 @@ class AppViewModel(
                                 Answer("purchase.user-input", "محاسبه از نرخ اعلامی شما؛ بدون جستجوی قیمت"),
                                 emptyList(), emptyList()
                             ) else answerQuestion(purchase.priceQuestion, start.history,
-                                resolution.forceFresh, start.threadId)
+                                resolution.forceFresh)
                             val rate = if (resolution.forceFresh) null else PurchaseComposer.storedRate(
                                 purchase.priceQuestion, repos.knowledgeAll(800), System.currentTimeMillis())
                             val composed = PurchaseComposer.answer(purchase, rate)
@@ -1247,7 +1155,7 @@ class AppViewModel(
                                     "purchase.compose", emptyMap(),
                                     if (composed.refused) "مولفه‌ها ناقص‌اند" else "همهٔ مولفه‌های لازم مشخص‌اند"))
                         } else answerQuestion(resolution.effectiveQuestion, start.history,
-                            resolution.forceFresh, start.threadId)
+                            resolution.forceFresh)
                     val answer = if (resolution.usedHistory) outcome.answer.copy(
                         trace = listOf(resolution.note) + outcome.answer.trace
                     ) else outcome.answer
@@ -1277,31 +1185,24 @@ class AppViewModel(
      * The agent loop: data commands, local catalog, memory and web research, then learning.
      * It receives the *resolved* question, before decision and evidence gathering.
      */
-    private fun answerQuestion(question: String, prior: List<ChatTurn>, forceFresh: Boolean, threadId: String): AgentOutcome {
-            PrivateRoute.calculate(question)?.let { expression ->
+    private fun answerQuestion(question: String, prior: List<ChatTurn>, forceFresh: Boolean): AgentOutcome {
+            LocalCommandRoute.calculate(question)?.let { expression ->
                 val answer = SafeCalculator.answer(expression)
                 return AgentOutcome(answer, listOf(AgentStep(1, "محاسبهٔ محدود روی همین دستگاه", "calculator",
                     emptyMap(), if (answer.refused) "عبارت رد شد" else "فقط عبارت حسابی اجرا شد")), emptyList())
             }
-            PrivateRoute.documents(question)?.let { query ->
-                val answer = when {
-                    query.isBlank() -> Answer("personal.docs", "پس از «از اسنادم:» پرسش را بنویس.",
-                        refused = true, missing = listOf("پرسش دربارهٔ سند"))
-                    !personalBackendConfigured -> Answer("personal.docs",
-                        "بک‌اند شخصی تنظیم نشده است؛ گفتگوهای معمولی همچنان روی همین گوشی کار می‌کنند.",
-                        refused = true, missing = listOf("اتصال اختیاری به بک‌اند شخصی"))
-                    else -> runCatching {
-                        val config = store.personalBackend.read() ?: error("اتصال شخصی خاموش است")
-                        privateBackend.ask(config, threadId, query)
-                    }.getOrElse { Answer("personal.docs",
-                        "سرویس اسناد شخصی در دسترس نیست یا گواهی/کلید آن معتبر نیست؛ " +
-                            "از پاسخ‌های قدیمی یا مدلِ بدون شاهد به‌جای سند استفاده نکردم.",
-                        refused = true, missing = listOf("اتصال و شاهد در اسناد شخصی"),
-                        trace = listOf("درخواست مستند شکست خورد؛ پاسخ حدسی یا کش‌شده نمایش داده نشد.")) }
-                }
-                return AgentOutcome(answer, listOf(AgentStep(1, "جستجو در اسناد همین گفتگو روی بک‌اند شخصی", "personal.docs",
-                    emptyMap(), if (answer.refused) "شاهد کافی نیست یا سرور در دسترس نیست" else "نقل‌قول‌ها با شناسهٔ سند ارائه شدند")),
-                    emptyList())
+            LocalCommandRoute.removedDocumentsRequest(question)?.let {
+                val answer = Answer(
+                    intent = "feature.unavailable",
+                    text = "اتصال به سرور خصوصی و پرسش از اسناد آن از این نسخه حذف شده است. برای جستجوی عمومی، پرسش را بدون پیشوند «از اسنادم:» بفرست.",
+                    refused = true,
+                    missing = listOf("قابلیت اسناد روی سرور خصوصی در برنامه وجود ندارد"),
+                    trace = listOf("هیچ پرسش یا فایلی به سروری ارسال نشد.")
+                )
+                return AgentOutcome(answer, listOf(AgentStep(
+                    1, "درخواست سند خصوصی", "feature.removed", emptyMap(),
+                    "قابلیت غیرفعال است؛ هیچ اتصال یا درخواست شبکه‌ای انجام نشد"
+                )), emptyList())
             }
             // v0.11: «من فروشگاه تی‌شرت و شلوار هستم» یک پرسش نیست، یک معرفی است. برنامه از آن
             // بستهٔ دانش می‌سازد و ذخیره می‌کند؛ از آن به بعد همان مسیر بی‌حوزه جواب می‌دهد.
@@ -1761,17 +1662,13 @@ class AppViewModel(
             )
             directModel = repos.preference(KEY_DIRECT_MODEL) == "1"
             researchDepth = repos.researchDepth()
-            personalBackendUrl = store.personalBackend.location().first
-            personalBackendPin = store.personalBackend.location().second
-            personalBackendConfigured = store.personalBackend.enabled()
-            personalDocuments = emptyList()
             huggingFaceDatasetUrl = store.huggingFace.datasetUrl()
             huggingFaceTokenConfigured = store.huggingFace.hasToken()
             huggingFaceStatus = ir.aai.hushyar.domain.HuggingFaceRag.statusLine(repos)
             refreshLocal()
             refreshSecondary()
             notice = "تنظیمات بازیابی شد (${result.preferenceCount} مورد؛ ${if (replaceExisting) "جایگزینی" else "ادغام"}). " +
-                "دانش و گفتگوها تغییر نکردند. توکن HF/بک‌اند در فایل نیست؛ در دستگاه دیگر باید دوباره وارد شود."
+                "دانش و گفتگوها تغییر نکردند. توکن HF در فایل نیست و در دستگاه دیگر باید دوباره وارد شود."
         }
     }
 
@@ -1879,11 +1776,7 @@ class AppViewModel(
 
     fun resetAll() {
         if (chatBusy || loading) { notice = "تا پایان پاسخ جاری برای پاک‌سازی صبر کن."; return }
-        io({ repos.resetEverything(); store.personalBackend.clear(); Unit }) {
-            personalBackendUrl = ""
-            personalBackendPin = ""
-            personalBackendConfigured = false
-            personalDocuments = emptyList()
+        io({ repos.resetEverything(); Unit }) {
             pack = null
             manifest = null
             listings = emptyList()
@@ -1896,7 +1789,7 @@ class AppViewModel(
             lastDecision = null
             steps = emptyList()
             analysis = null
-            notice = "داده‌های روی این گوشی و اتصال بک‌اند پاک شد؛ اسنادِ سرور شخصی جدا هستند و خودکار حذف نشده‌اند."
+            notice = "داده‌های برنامه روی این گوشی پاک شد."
         }
     }
 

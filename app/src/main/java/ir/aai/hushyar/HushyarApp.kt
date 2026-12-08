@@ -2,6 +2,7 @@ package ir.aai.hushyar
 
 import android.app.Application
 import ir.aai.hushyar.data.Db
+import ir.aai.hushyar.data.RemovedPersonalBackendCleanup
 import ir.aai.hushyar.data.ProactiveJobService
 import ir.aai.hushyar.data.Repos
 import ir.aai.hushyar.data.Store
@@ -17,6 +18,8 @@ class HushyarApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // This release no longer connects to private backends; remove any old endpoint/token locally.
+        RemovedPersonalBackendCleanup.clear(this)
         repos = Repos(Db(this))
         store = Store(this)
         repos.log("app", "system", "اجرای اپ", "نسخه ${BuildConfig.VERSION_NAME}")

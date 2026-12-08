@@ -10,7 +10,7 @@ captures/
 *.apk
 *.aab
 .kotlin/
-# Local-only personal backend files and Python test caches
+# Python local/test artifacts
 __pycache__/
 *.py[cod]
 *.sqlite3

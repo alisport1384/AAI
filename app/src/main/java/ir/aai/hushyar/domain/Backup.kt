@@ -2,7 +2,6 @@ package ir.aai.hushyar.domain
 
 import ir.aai.hushyar.core.Json
 import ir.aai.hushyar.core.MiniJson
-import java.net.URI
 import java.security.MessageDigest
 
 /**
@@ -26,10 +25,7 @@ object Backup {
     data class SettingsSnapshot(
         val preferences: Map<String, String> = emptyMap(),
         val huggingFaceDatasetUrl: String = HuggingFaceRag.DEFAULT_DATASET,
-        val huggingFaceConfigured: Boolean = false,
-        /** The endpoint and certificate pin are not secrets. The Keystore token is never serialized. */
-        val personalBackendUrl: String = "",
-        val personalBackendPin: String = ""
+        val huggingFaceConfigured: Boolean = false
     )
 
     data class Snapshot(
@@ -248,16 +244,11 @@ object Backup {
         }
         runCatching { HuggingFaceRag.parseDatasetRef(datasetUrl) }
             .getOrElse { throw BackupException("آدرس دیتاست Hugging Face معتبر نیست: ${it.message}") }
-        val endpoint = normalizeBackendLocation(settings.personalBackendUrl, settings.personalBackendPin)
         val data = MiniJson.obj(
             "preferences" to MiniJson.objOf(preferences.mapValues { MiniJson.str(it.value) }),
             "huggingFace" to MiniJson.obj(
                 "datasetUrl" to MiniJson.str(datasetUrl),
                 "configured" to MiniJson.bool(settings.huggingFaceConfigured)
-            ),
-            "personalBackend" to MiniJson.obj(
-                "url" to MiniJson.str(endpoint.first),
-                "pin" to MiniJson.str(endpoint.second)
             )
         )
         return encodeEnvelope(schema, appVersion, createdAt, data, mapOf("preferences" to preferences.size))
@@ -314,17 +305,12 @@ object Backup {
         runCatching { HuggingFaceRag.parseDatasetRef(datasetUrl) }
             .getOrElse { throw BackupException("آدرس دیتاست Hugging Face معتبر نیست: ${it.message}") }
 
-        val backend = data["personalBackend"] ?: throw BackupException("بخش بک‌اند شخصی در تنظیمات نیست")
-        val endpoint = normalizeBackendLocation(
-            backend["url"]?.asStringOrNull().orEmpty(),
-            backend["pin"]?.asStringOrNull().orEmpty()
-        )
+        // Older hushyar.settings/1 files may include a personalBackend location. Ignore it:
+        // this app no longer connects to personal servers, and old endpoints are never restored.
         return SettingsSnapshot(
             preferences = preferences,
             huggingFaceDatasetUrl = datasetUrl,
-            huggingFaceConfigured = configured,
-            personalBackendUrl = endpoint.first,
-            personalBackendPin = endpoint.second
+            huggingFaceConfigured = configured
         )
     }
 
@@ -408,20 +394,6 @@ object Backup {
         preferences["research_depth"]?.let {
             if (it !in setOf("quick", "balanced", "deep")) throw BackupException("عمق پژوهش در فایل تنظیمات معتبر نیست")
         }
-    }
-
-    private fun normalizeBackendLocation(url: String, fingerprint: String): Pair<String, String> {
-        val cleanUrl = url.trim()
-        val cleanPin = fingerprint.trim().lowercase().replace(":", "")
-        if (cleanUrl.isBlank() && cleanPin.isBlank()) return "" to ""
-        val uri = runCatching { URI(cleanUrl) }.getOrNull()
-        if (uri?.scheme?.lowercase() != "https" || uri.host.isNullOrBlank() || uri.userInfo != null ||
-            uri.rawQuery != null || uri.rawFragment != null ||
-            (!uri.rawPath.isNullOrBlank() && uri.rawPath != "/") || uri.port > 65535 ||
-            !Regex("[0-9a-f]{64}").matches(cleanPin)) {
-            throw BackupException("نشانی یا اثر انگشت بک‌اند در تنظیمات پشتیبان معتبر نیست")
-        }
-        return uri.toString().trimEnd('/') to cleanPin
     }
 
     fun decode(json: String): Snapshot {

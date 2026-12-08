@@ -229,9 +229,7 @@ class BackupTest {
                 "engine_probe" to "diagnostic-cache"
             ),
             huggingFaceDatasetUrl = "https://huggingface.co/datasets/owner/repo",
-            huggingFaceConfigured = true,
-            personalBackendUrl = "https://backend.example.org",
-            personalBackendPin = "a".repeat(64)
+            huggingFaceConfigured = true
         )
         val json = Backup.encodeSettings(snapshot, "0.17.1", 1_800_000_000_000L)
         val info = Backup.inspectSettings(json)
@@ -245,8 +243,7 @@ class BackupTest {
         ), restored.preferences)
         assertEquals("https://huggingface.co/datasets/owner/repo", restored.huggingFaceDatasetUrl)
         assertTrue(restored.huggingFaceConfigured)
-        assertEquals("https://backend.example.org", restored.personalBackendUrl)
-        assertEquals("a".repeat(64), restored.personalBackendPin)
+        assertFalse(json.contains("personalBackend"))
         assertFalse(json.contains("chat.active_id"))
         assertFalse(json.contains("DO_NOT_EXPORT_THIS_SECRET"))
         assertFalse(json.contains("iron_seed_v2_full"))
@@ -259,6 +256,33 @@ class BackupTest {
         } catch (expected: Backup.BackupException) {
             assertTrue(expected.message!!.contains("پشتیبانی"))
         }
+    }
+
+    @Test
+    fun oldSettingsArchiveIgnoresLegacyPersonalBackendLocation() {
+        val encoded = Backup.encodeSettings(
+            Backup.SettingsSnapshot(
+                preferences = mapOf("research_depth" to "balanced"),
+                huggingFaceDatasetUrl = "https://huggingface.co/datasets/owner/repo",
+                huggingFaceConfigured = false
+            ),
+            "0.17.1",
+            1_800_000_000_001L
+        )
+        val envelope = MiniJson.parse(encoded) as Json.Obj
+        val data = envelope["data"] as Json.Obj
+        val legacyData = Json.Obj(data.fields + ("personalBackend" to MiniJson.obj(
+            "url" to MiniJson.str("https://old.example.org"),
+            "pin" to MiniJson.str("a".repeat(64))
+        )))
+        val legacyEnvelope = Json.Obj(envelope.fields + mapOf(
+            "data" to legacyData,
+            "sha256" to MiniJson.str(Backup.sha256(MiniJson.write(legacyData, pretty = false)))
+        ))
+
+        val restored = Backup.decodeSettings(MiniJson.write(legacyEnvelope))
+        assertEquals(mapOf("research_depth" to "balanced"), restored.preferences)
+        assertEquals("https://huggingface.co/datasets/owner/repo", restored.huggingFaceDatasetUrl)
     }
 
     @Test

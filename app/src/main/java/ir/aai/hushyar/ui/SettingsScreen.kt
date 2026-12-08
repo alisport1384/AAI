@@ -22,7 +22,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import ir.aai.hushyar.AppViewModel
@@ -38,24 +36,15 @@ import ir.aai.hushyar.core.Jalali
 import ir.aai.hushyar.core.Text as Txt
 
 /**
- * تب تنظیمات: لاگ حرفه‌ای + مدل + موتورها + دیتابیس شخصی + تنظیمات مدل/اپ.
+ * تب تنظیمات: لاگ حرفه‌ای + مدل + موتورها + تنظیمات مدل/اپ.
  */
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
     var sourceTitle by remember { mutableStateOf("") }
     var sourceUrl by remember { mutableStateOf("") }
     var sourceError by remember { mutableStateOf<String?>(null) }
-    var personalUrl by remember { mutableStateOf(vm.personalBackendUrl) }
-    var personalPin by remember { mutableStateOf(vm.personalBackendPin) }
-    var personalToken by remember { mutableStateOf("") }
-    var personalError by remember { mutableStateOf<String?>(null) }
     var pendingSettingsUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var showSettingsRestoreDialog by remember { mutableStateOf(false) }
-
-    LaunchedEffect(vm.personalBackendUrl, vm.personalBackendPin) {
-        personalUrl = vm.personalBackendUrl
-        personalPin = vm.personalBackendPin
-    }
 
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.restoreModelFromFile(uri) }
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> if (uri != null) vm.saveModelToFile(uri) }
@@ -161,9 +150,9 @@ fun SettingsScreen(vm: AppViewModel) {
                 OutlinedButton(onClick = { vm.testEngines() }, enabled = !vm.probing, modifier = Modifier.fillMaxWidth()) { Text(if (vm.probing) "در حال آزمون…" else "آزمون سلامت موتورها") }
                 if (vm.probes.isNotEmpty()) vm.probes.take(30).forEach { (id, ok, hits) -> BulletRow(if (ok) "$id — ${Txt.numEn(hits.toLong())} نتیجه" else "$id — پاسخ نداد") }
                 else Body("آزمونی انجام نشده.")
-                // افزودن منبع شخصی = دیتابیس شخصی
+                // Custom web search source; no private server connection is involved.
                 HorizontalDivider()
-                Text("افزودن دیتابیس / منبع شخصی", style = MaterialTheme.typography.titleSmall)
+                Text("افزودن منبع جستجوی وب", style = MaterialTheme.typography.titleSmall)
                 Text("هر سایت با قالب {q} — مثلاً https://torob.com/search/?query={q} یا سایت آهن‌فروشی خودت.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(sourceTitle, { sourceTitle = it }, label = { Text("نام منبع") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(sourceUrl, { sourceUrl = it }, label = { Text("قالب جستجو (https://...{q})") }, placeholder = { Text("https://example.com/search?q={q}") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr), singleLine = true)
@@ -177,35 +166,12 @@ fun SettingsScreen(vm: AppViewModel) {
 
         HorizontalDivider()
 
-        // 4) بک‌اند شخصی (اختیاری)
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("بک‌اند شخصی (اختیاری) — بدون API پولی", style = MaterialTheme.typography.titleSmall)
-                Body("بدون این سرور هم اپ کامل کار می‌کند. فقط «از اسنادم: ...» به سرور خودت می‌رود.")
-                OutlinedTextField(personalUrl, { personalUrl = it }, label = { Text("نشانی HTTPS سرور شخصی") }, placeholder = { Text("https://192.168.1.10:8765") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr), singleLine = true)
-                OutlinedTextField(personalPin, { personalPin = it }, label = { Text("اثر انگشت SHA-256 (64 رقم)") }, modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr), singleLine = true)
-                OutlinedTextField(personalToken, { personalToken = it }, label = { Text("کلید دسترسی (برای ثبت)") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr), singleLine = true)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { personalError = vm.savePersonalBackend(personalUrl, personalPin, personalToken).also { if (it == null) personalToken = "" } }, enabled = personalUrl.isNotBlank() && personalPin.isNotBlank() && personalToken.isNotBlank(), modifier = Modifier.weight(1f)) { Text("ثبت اتصال") }
-                    OutlinedButton(onClick = vm::testPersonalBackend, enabled = vm.personalBackendConfigured, modifier = Modifier.weight(1f)) { Text("آزمون") }
-                }
-                personalError?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
-                if (vm.personalBackendConfigured) {
-                    Body("کلید در Keystore گوشی است؛ در ZIP پشتیبان نیست.")
-                    OutlinedButton(onClick = vm::disconnectPersonalBackend) { Text("قطع اتصال") }
-                }
-                OutlinedButton(onClick = { vm.refreshPersonalDocuments() }) { Text("تازه‌سازی اسناد") }
-            }
-        }
-
-        HorizontalDivider()
-
         // Settings backup is a separate, checksummed JSON file; no knowledge rows or secrets are included.
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("پشتیبان مستقل تنظیمات", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "فایل تنظیمات از دانش و گفتگو جداست و در محل انتخابی تو ذخیره می‌شود. توکن HF و کلید بک‌اند به‌دلیل امنیتی داخل فایل نیستند؛ برای اتصال روی دستگاه دیگر باید دوباره وارد شوند.",
+                    "فایل تنظیمات از دانش و گفتگو جداست و در محل انتخابی تو ذخیره می‌شود. توکن Hugging Face به‌دلیل امنیتی داخل فایل نیست؛ روی دستگاه دیگر باید دوباره وارد شود.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -225,7 +191,7 @@ fun SettingsScreen(vm: AppViewModel) {
 
         HorizontalDivider()
 
-        // 5) تنظیمات عمومی اپ
+        // 4) تنظیمات عمومی اپ
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("تنظیمات عمومی", style = MaterialTheme.typography.titleSmall)
