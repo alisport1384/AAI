@@ -18,3 +18,5 @@ __pycache__/
 *.pem
 *.key
 *.p12
+# Process/audit log files (Activity & Checkpoint report) — kept out of the repo
+Activity-Checkpoint*.md

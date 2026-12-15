@@ -7,7 +7,6 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import ir.aai.hushyar.HushyarApp
-import ir.aai.hushyar.domain.SearchCore
 import kotlin.concurrent.thread
 
 /**
@@ -27,7 +26,7 @@ class ProactiveJobService : JobService() {
         thread(name = "proactive-job") {
             var reschedule = false
             try {
-                val tools = AndroidTools(app.repos, app.store, SearchCore(HttpUrlTransport()))
+                val tools = AndroidTools(app.repos, app.store, SearchChainFactory.ofWithSources(app.repos, app.store))
                 ProactiveRunner(app.repos, tools).tick()
             } catch (t: Throwable) {
                 reschedule = true

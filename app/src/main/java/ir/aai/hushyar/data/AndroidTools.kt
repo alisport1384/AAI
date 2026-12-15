@@ -36,8 +36,8 @@ import ir.aai.hushyar.domain.MemoryHit
 import ir.aai.hushyar.domain.MemoryItem
 import ir.aai.hushyar.domain.ResearchBudget
 import ir.aai.hushyar.domain.Resolver
-import ir.aai.hushyar.domain.SearchCore
 import ir.aai.hushyar.domain.SearchReport
+import ir.aai.hushyar.domain.WebSearch
 import java.io.File
 
 /**
@@ -47,7 +47,7 @@ import java.io.File
 class AndroidTools(
     private val repos: Repos,
     private val store: Store,
-    private val search: SearchCore,
+    private val search: WebSearch,
     private val appVersion: String = BuildConfig.VERSION_NAME
 ) : AgentTools {
 

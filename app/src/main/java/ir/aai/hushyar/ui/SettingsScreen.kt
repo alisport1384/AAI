@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import ir.aai.hushyar.AppViewModel
@@ -57,6 +58,10 @@ fun SettingsScreen(vm: AppViewModel) {
             showSettingsRestoreDialog = true
         }
     }
+
+    // v0.18: external search routing — SEARXNG URL (plain preference) + Tavily token (Keystore)
+    var searxngInput by remember(vm.searxngUrl) { mutableStateOf(vm.searxngUrl) }
+    var tavilyTokenInput by remember { mutableStateOf("") }
 
     ScreenColumn {
         SectionTitle("تنظیمات")
@@ -166,12 +171,81 @@ fun SettingsScreen(vm: AppViewModel) {
 
         HorizontalDivider()
 
+        // 3b) v0.18: external search routing — SEARXNG first, Tavily second, built-in sweep last.
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("SEARXNG — جستجوی وب", style = MaterialTheme.typography.titleSmall)
+                Text("اولین انتخاب اپ برای جستجوی وب. اگر جواب نگرفت، توکن Tavily و بعد موتورهای پیش‌فرض استفاده می‌شوند. آدرس پیش‌فرض اپ همان https://searx.space/ است؛ خالی‌کردن فیلد، SEARXNG را غیرفعال می‌کند.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = searxngInput,
+                    onValueChange = { searxngInput = it },
+                    label = { Text("آدرس SEARXNG") },
+                    placeholder = { Text("https://searx.space/") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("فعلی در اپ: ${vm.searxngUrl.ifBlank { "غیرفعال (موتورهای پیش‌فرض)" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { if (vm.saveSearxngUrl(searxngInput)) { searxngInput = vm.searxngUrl } },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("ذخیرهٔ SEARXNG") }
+                    OutlinedButton(
+                        onClick = { vm.clearSearxngUrl() },
+                        enabled = vm.searxngUrl.isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("غیرفعال‌سازی") }
+                }
+            }
+        }
+
+        HorizontalDivider()
+
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Tavily — جستجوی وب", style = MaterialTheme.typography.titleSmall)
+                Text("توکن API Tavily. تنها در صورت خالی‌ماندن SEARXNG استفاده می‌شود. توکن روی همین گوشی با Android Keystore رمزگذاری می‌شود و در هیچ فایل پشتیبان، خروجی یا کدِ اپ قرار نمی‌گیرد.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = tavilyTokenInput,
+                    onValueChange = { tavilyTokenInput = it },
+                    label = { Text(if (vm.tavilyTokenConfigured) "توکن Tavily (ذخیره‌شده؛ برای جایگزینی پر کن)" else "توکن Tavily (برای جستجوی وب)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(if (vm.tavilyTokenConfigured) "توکن ذخیره‌شده — در صورت خالی‌بودن SEARXNG استفاده می‌شود." else "توکن تنظیم نشده — در حالت غیرفعال درخواست نمی‌شود.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            if (vm.saveTavilyToken(tavilyTokenInput)) tavilyTokenInput = ""
+                        },
+                        enabled = tavilyTokenInput.isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("ذخیرهٔ توکن") }
+                    OutlinedButton(
+                        onClick = { vm.clearTavilyToken() },
+                        enabled = vm.tavilyTokenConfigured,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("پاک‌کردن توکن") }
+                }
+            }
+        }
+
+        HorizontalDivider()
+
         // Settings backup is a separate, checksummed JSON file; no knowledge rows or secrets are included.
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("پشتیبان مستقل تنظیمات", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "فایل تنظیمات از دانش و گفتگو جداست و در محل انتخابی تو ذخیره می‌شود. توکن Hugging Face به‌دلیل امنیتی داخل فایل نیست؛ روی دستگاه دیگر باید دوباره وارد شود.",
+                    "فایل تنظیمات از دانش و گفتگو جداست و در محل انتخابی تو ذخیره می‌شود. شامل نشانی دیتاست Hugging Face و نشانی SEARXNG است. توکن Hugging Face و توکن Tavily به‌دلیل امنیتی داخل فایل نیستند؛ روی دستگاه دیگر باید دوباره وارد شوند.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

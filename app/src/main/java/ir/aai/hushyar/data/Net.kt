@@ -15,16 +15,34 @@ import java.net.URL
  */
 class HttpUrlTransport(private val maxBytes: Int = 800_000) : HttpTransport {
 
-    override fun get(request: HttpRequest): HttpResponse {
+    override fun get(request: HttpRequest): HttpResponse =
+        exchange(request, null)
+
+    override fun post(request: HttpRequest, body: String): HttpResponse =
+        exchange(request, body)
+
+    /** Shared request skeleton for GET/POST: bounded body, honest UA, hard timeouts. */
+    private fun exchange(request: HttpRequest, body: String?): HttpResponse {
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(request.url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
+                if (body == null) {
+                    requestMethod = "GET"
+                } else {
+                    requestMethod = "POST"
+                    doOutput = true
+                    if (request.headers.entries.none { it.key.equals("Content-Type", ignoreCase = true) }) {
+                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    }
+                }
                 instanceFollowRedirects = true
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 useCaches = false
                 for ((name, value) in request.headers) setRequestProperty(name, value)
+            }
+            if (body != null) {
+                runCatching { connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) } }
             }
             val status = connection.responseCode
             val contentType = connection.contentType

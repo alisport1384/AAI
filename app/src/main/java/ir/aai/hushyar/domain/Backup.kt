@@ -385,6 +385,15 @@ object Backup {
                 throw BackupException("کلید یا مقدار تنظیمات معتبر نیست")
             }
         }
+        preferences["search.searxng_url"]?.trim()?.let { url ->
+            if (url.isNotEmpty()) {
+                val uri = runCatching { java.net.URI(url) }
+                    .getOrElse { throw BackupException("آدرس SEARXNG معتبر نیست") }
+                if (uri.scheme !in setOf("https", "http") || uri.host.isNullOrBlank() || uri.userInfo != null) {
+                    throw BackupException("آدرس SEARXNG معتبر نیست")
+                }
+            }
+        }
         preferences["local_model_id"]?.let { id ->
             if (id !in ModelCatalog.byId) throw BackupException("شناسهٔ مدل در تنظیمات پشتیبان ناشناخته است")
         }

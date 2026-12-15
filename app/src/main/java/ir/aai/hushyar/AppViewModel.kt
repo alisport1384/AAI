@@ -17,7 +17,6 @@ import ir.aai.hushyar.data.AndroidTools
 import ir.aai.hushyar.data.BackupService
 import ir.aai.hushyar.data.CsvImporter
 import ir.aai.hushyar.data.HttpModelFetcher
-import ir.aai.hushyar.data.HttpUrlTransport
 import ir.aai.hushyar.data.HuggingFaceHttpTransport
 import ir.aai.hushyar.data.InstallResult
 import ir.aai.hushyar.data.LocalEngine
@@ -81,7 +80,8 @@ import ir.aai.hushyar.domain.ProductGroup
 import ir.aai.hushyar.domain.QaEngine
 import ir.aai.hushyar.domain.QuestionReader
 import ir.aai.hushyar.domain.AskType
-import ir.aai.hushyar.domain.SearchCore
+import ir.aai.hushyar.data.SearchChainFactory
+import ir.aai.hushyar.domain.SearchChain
 import ir.aai.hushyar.domain.EngineProbe
 import ir.aai.hushyar.domain.Engines
 import ir.aai.hushyar.domain.Resolver
@@ -128,6 +128,11 @@ class AppViewModel(
     var huggingFaceTokenConfigured by mutableStateOf(store.huggingFace.hasToken())
         private set
     var huggingFaceStatus by mutableStateOf(ir.aai.hushyar.domain.HuggingFaceRag.statusLine(repos))
+        private set
+    /** v0.18: external search routing — SEARXNG URL (plain preference) + Tavily token (Keystore). */
+    var searxngUrl by mutableStateOf(effectiveSearxngUrl())
+        private set
+    var tavilyTokenConfigured by mutableStateOf(store.tavily.hasToken())
         private set
     var notice by mutableStateOf<String?>(null)
         private set
@@ -258,7 +263,7 @@ class AppViewModel(
 
     @Volatile private var sourceEpoch = 0
 
-    private val search = SearchCore(HttpUrlTransport(), engines = Engines.all)
+    private val search = SearchChainFactory.ofWithSources(repos, store)
     private val tools = AndroidTools(repos, store, search)
     private val proactive = ProactiveRunner(repos, tools)
 
@@ -276,6 +281,10 @@ class AppViewModel(
         }
     }
 
+    /** The SearXNG URL as the chain resolves it: never-configured → default, explicitly empty → disabled. */
+    private fun effectiveSearxngUrl(): String =
+        repos.preference(SearchChainFactory.KEY_SEARXNG_URL) ?: SearchChain.DEFAULT_SEARXNG_URL
+
     /** Reads the backend page's settings (goal / environment / global prompt / sources / logging). */
     fun reloadBackend() {
         goalText = repos.preference(KEY_GOAL).orEmpty()
@@ -285,6 +294,8 @@ class AppViewModel(
         repoSearch()
         logging = repos.loggingEnabled()
         logLines = if (logging) runCatching { repos.audits(120) }.getOrDefault(emptyList()) else emptyList()
+        searxngUrl = effectiveSearxngUrl()
+        tavilyTokenConfigured = store.tavily.hasToken()
     }
 
     fun saveBackend(goal: String, environment: String, directive: String) {
@@ -797,6 +808,47 @@ class AppViewModel(
             refreshSecondary()
             notice = "HF RAG از ${result.repoId} اضافه شد: ${result.records} چانک از ${result.files} فایل (${result.imported} تازه، ${result.refreshed} به‌روز، ${result.ignored} تکراری)."
         }
+    }
+
+    // ---------- جستجوی سفارشی (SEARXNG + Tavily) ----------
+    fun saveSearxngUrl(url: String): Boolean {
+        val clean = url.trim().removeSuffix("/")
+        return runCatching {
+            if (clean.isNotEmpty()) {
+                require(clean.length <= 2000) { "آدرس SEARXNG بیش از حد طولانی است" }
+                require(clean.none { it.code < 32 }) { "آدرس SEARXNG نامعتبر است" }
+                val uri = runCatching { java.net.URI(clean) }.getOrElse { throw IllegalArgumentException("آدرس SEARXNG معتبر نیست") }
+                require(uri.scheme == "https" || uri.scheme == "http") { "فقط آدرس‌های https (یا http محلی) پذیرفته می‌شوند" }
+                require(!uri.host.isNullOrBlank()) { "آدرس SEARXNG معتبر نیست" }
+                require(uri.userInfo == null) { "آدرس SEARXNG نباید شامل اطلاعات کاربری باشد" }
+            }
+            repos.putPreference(SearchChainFactory.KEY_SEARXNG_URL, clean)
+            searxngUrl = clean
+            repos.audit("user", "search.searxng.save", clean.ifBlank { "<disabled>" }, "")
+            notice = if (clean.isEmpty()) "SEARXNG غیرفعال شد؛ موتورهای پیش‌فرض می‌آیند." else "آدرس SEARXNG روی همین دستگاه ذخیره شد."
+        }.onFailure { notice = it.message ?: "ذخیرهٔ آدرس SEARXNG ناموفق بود" }.isSuccess
+    }
+
+    fun clearSearxngUrl(): Boolean = saveSearxngUrl("")
+
+    fun saveTavilyToken(token: String): Boolean {
+        val clean = token.trim()
+        return runCatching {
+            if (clean.isBlank()) throw IllegalArgumentException("توکن Tavily را وارد کن")
+            store.tavily.save(clean)
+            tavilyTokenConfigured = true
+            repos.audit("user", "search.tavily.save", "<sealed>", "")
+            notice = "توکن Tavily روی همین دستگاه رمزگذاری و ذخیره شد."
+        }.onFailure { notice = it.message ?: "ذخیرهٔ توکن Tavily ناموفق بود" }.isSuccess
+    }
+
+    fun clearTavilyToken() {
+        runCatching {
+            store.tavily.clear()
+            tavilyTokenConfigured = false
+            repos.audit("user", "search.tavily.clear", "<sealed>", "")
+            notice = "توکن Tavily از دستگاه پاک شد."
+        }.onFailure { notice = it.message ?: "پاک‌کردن توکن Tavily ناموفق بود" }
     }
 
     // ---------- Qwen اسکنر آنلاین: هر ۲۴ ساعت دقیقِ روشِ Qwen ----------
@@ -1665,10 +1717,12 @@ class AppViewModel(
             huggingFaceDatasetUrl = store.huggingFace.datasetUrl()
             huggingFaceTokenConfigured = store.huggingFace.hasToken()
             huggingFaceStatus = ir.aai.hushyar.domain.HuggingFaceRag.statusLine(repos)
+            searxngUrl = effectiveSearxngUrl()
+            tavilyTokenConfigured = store.tavily.hasToken()
             refreshLocal()
             refreshSecondary()
             notice = "تنظیمات بازیابی شد (${result.preferenceCount} مورد؛ ${if (replaceExisting) "جایگزینی" else "ادغام"}). " +
-                "دانش و گفتگوها تغییر نکردند. توکن HF در فایل نیست و در دستگاه دیگر باید دوباره وارد شود."
+                "دانش و گفتگوها تغییر نکردند. توکن‌های HF و Tavily در فایل نیستند و روی دستگاه دیگر باید دوباره وارد شوند."
         }
     }
 

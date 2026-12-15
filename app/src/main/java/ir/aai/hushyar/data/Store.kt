@@ -26,6 +26,9 @@ class Store(private val context: Context) {
     /** Optional private Hugging Face dataset; the read token is Keystore-sealed and excluded from backups. */
     val huggingFace: HuggingFaceSettings by lazy { HuggingFaceSettings(context) }
 
+    /** Tavily API token; same Keystore-sealed pattern, never backed up. */
+    val tavily: TavilySettings by lazy { TavilySettings(context) }
+
     fun stamp(now: Long = System.currentTimeMillis()): String {
         val fmt = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
         return fmt.format(java.util.Date(now))

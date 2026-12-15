@@ -15,9 +15,16 @@ data class HttpResponse(
     val ok: Boolean get() = status in 200..299 && error == null
 }
 
-/** Transport port: the app uses OkHttp, tests use a fixture transport. */
+/**
+ * Transport port: the app uses OkHttp, tests use a fixture transport. [get] is the base route;
+ * [post] exists for the keyed search APIs (Tavily) and defaults to "unsupported" so old fakes
+ * keep compiling — only real transports override it.
+ */
 interface HttpTransport {
     fun get(request: HttpRequest): HttpResponse
+
+    fun post(request: HttpRequest, body: String): HttpResponse =
+        HttpResponse(request.url, 0, "", error = "POST unsupported by this transport")
 }
 
 /** Honest, identifiable user agent (no evasion, no fingerprint spoofing). */
