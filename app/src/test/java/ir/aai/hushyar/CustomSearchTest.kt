@@ -20,6 +20,9 @@ private class SearchChainTransport(
         HttpResponse(request.url, 0, "", error = "no post route")
     }
 ) : HttpTransport {
+
+    /** Convenience for the common case: only GET routing. */
+    constructor(getResult: (HttpRequest) -> HttpResponse) : this(getResult = getResult)
     val requested: MutableList<Pair<String, String>> = mutableListOf() // (method, url)
     override fun get(request: HttpRequest): HttpResponse {
         requested.add("GET" to request.url)

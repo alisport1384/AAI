@@ -12,7 +12,7 @@ import org.robolectric.RobolectricTestRunner
 class RemovedPersonalBackendCleanupTest {
     @Test
     fun clearsLegacyEndpointPinAndSealedTokenPreferences() {
-        val context = RuntimeEnvironment.getApplication<android.app.Application>()
+        val context = RuntimeEnvironment.getApplication() as Context
         context.getSharedPreferences("hushyar.migrations.v1", Context.MODE_PRIVATE).edit().clear().commit()
         val preferences = context.getSharedPreferences("hushyar.personal.backend.v1", Context.MODE_PRIVATE)
         preferences.edit()
