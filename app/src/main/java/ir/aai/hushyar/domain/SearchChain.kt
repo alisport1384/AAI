@@ -176,24 +176,24 @@ class SearchChain(
 
     override fun search(
         query: String,
-        langTag: String = "fa",
-        limitPerEngine: Int = 8,
-        maxEngines: Int = 8,
-        enoughHits: Int = 12,
-        allowReflection: Boolean = true
+        langTag: String,
+        limitPerEngine: Int,
+        maxEngines: Int,
+        enoughHits: Int,
+        allowReflection: Boolean
     ): SearchReport {
         val custom = tryCustom(query, langTag, limitPerEngine)
         if (custom != null) return custom
         return fallback.search(query, langTag, limitPerEngine, maxEngines, enoughHits, allowReflection)
     }
 
-    override fun searchAll(query: String, langTag: String = "fa", limitPerEngine: Int = 10): SearchReport {
+    override fun searchAll(query: String, langTag: String, limitPerEngine: Int): SearchReport {
         val custom = tryCustom(query, langTag, limitPerEngine)
         if (custom != null) return custom
         return fallback.searchAll(query, langTag, limitPerEngine)
     }
 
-    override fun probe(query: String, langTag: String = "fa", limitPerEngine: Int = 5): List<EngineProbe> {
+    override fun probe(query: String, langTag: String, limitPerEngine: Int): List<EngineProbe> {
         val out = mutableListOf<EngineProbe>()
         val searx = searxngBaseUrl().trim()
         if (searx.isNotBlank()) {
@@ -233,9 +233,9 @@ class SearchChain(
         return out
     }
 
-    override fun fetchRaw(url: String, langTag: String = "fa"): String? = fallback.fetchRaw(url, langTag)
+    override fun fetchRaw(url: String, langTag: String): String? = fallback.fetchRaw(url, langTag)
 
-    override fun fetchPage(url: String, langTag: String = "fa", maxChars: Int = 6_000): ExtractedPage? =
+    override fun fetchPage(url: String, langTag: String, maxChars: Int): ExtractedPage? =
         fallback.fetchPage(url, langTag, maxChars)
 
     /** SEARXNG first, then Tavily; null when neither produced hits (or neither is configured). */

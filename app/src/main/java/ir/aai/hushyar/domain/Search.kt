@@ -876,7 +876,7 @@ class SearchCore(
     /** Cheap engines first; this is how many we are willing to ask in one call by default. */
     private val defaultEngines: Int = 8,
     private val clock: () -> Long = { System.currentTimeMillis() }
-) : WebSearch {
+) {
 
     /**
      * v0.12 — منابعی که کاربر در بک‌اند اضافه می‌کند، در همین نمونه گذاشته می‌شوند تا همان
@@ -884,7 +884,7 @@ class SearchCore(
      * صفحهٔ تنظیمات کار می‌کرد و در پاسخ‌ها هیچ اثری نداشت.
      */
     @Volatile
-    override var extraEngines: List<EngineSpec> = emptyList()
+    var extraEngines: List<EngineSpec> = emptyList()
 
     private val failures = mutableMapOf<String, Int>()
 
@@ -925,7 +925,7 @@ class SearchCore(
     fun restingEngines(now: Long = clock()): Map<String, Long> =
         cooling.filterValues { it > now }.mapValues { it.value - now }
 
-    override fun search(
+    fun search(
         query: String,
         langTag: String = "fa",
         limitPerEngine: Int = 8,
@@ -1078,7 +1078,7 @@ class SearchCore(
      * point where the default search would stop, and return the union. Used by the deep-study
      * loop, never by a casual question (it costs one request per engine).
      */
-    override fun searchAll(query: String, langTag: String = "fa", limitPerEngine: Int = 10): SearchReport =
+    fun searchAll(query: String, langTag: String = "fa", limitPerEngine: Int = 10): SearchReport =
         search(
             query,
             langTag = langTag,
@@ -1092,7 +1092,7 @@ class SearchCore(
      * "which search engines work for me right now" self-test: it is user-triggered, bounded, and it
      * never pretends an engine worked.
      */
-    override fun probe(query: String, langTag: String = "fa", limitPerEngine: Int = 5): List<EngineProbe> {
+    fun probe(query: String, langTag: String = "fa", limitPerEngine: Int = 5): List<EngineProbe> {
         val clean = Text.normalize(query).trim().ifBlank { "test" }
         val out = mutableListOf<EngineProbe>()
         var first = true
@@ -1162,7 +1162,7 @@ class SearchCore(
      * v0.13 — the page as sent. Article extraction keeps lines of 40+ characters, which drops a
      * price line like «نبشی5نرمال 1تا3متر ۱۰۷۰۰۰»; and Telegram needs its per-post blocks.
      */
-    override fun fetchRaw(url: String, langTag: String = "fa"): String? {
+    fun fetchRaw(url: String, langTag: String = "fa"): String? {
         val response = try {
             http.get(HttpRequest(url, HttpDefaults.headers(langTag)))
         } catch (_: Throwable) {
@@ -1171,7 +1171,7 @@ class SearchCore(
         return response.body.takeIf { response.ok && it.isNotBlank() }
     }
 
-    override fun fetchPage(url: String, langTag: String = "fa", maxChars: Int = 6_000): ExtractedPage? {
+    fun fetchPage(url: String, langTag: String = "fa", maxChars: Int = 6_000): ExtractedPage? {
         val response = try {
             http.get(HttpRequest(url, HttpDefaults.headers(langTag)))
         } catch (_: Throwable) {

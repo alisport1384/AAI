@@ -89,7 +89,7 @@ class CustomSearchTest {
             transport, fallbackWithStub(stubTransport()),
             { "https://searxng.test/" }, { "" }
         )
-        val report = chain.search("هدفون", "fa")
+        val report = chain.search("هدفون", "fa", 8, 8, 12, true)
         assertTrue(report.hits.isNotEmpty())
         assertTrue(report.hits.all { it.engine == Searxng.ENGINE_ID })
         assertTrue(transport.requested.any { it.first == "GET" && it.second.startsWith("https://searxng.test/") })
@@ -125,7 +125,7 @@ class CustomSearchTest {
             transport, fallbackWithStub(stubTransport()),
             { "https://searxng.test/" }, { "tvly-test-token" }
         )
-        val report = chain.search("هدفون", "fa")
+        val report = chain.search("هدفون", "fa", 8, 8, 12, true)
         assertEquals(1, report.hits.size)
         assertEquals(Tavily.ENGINE_ID, report.hits.first().engine)
         // Neither the built-in sweep nor any other engine was consulted.
@@ -144,7 +144,7 @@ class CustomSearchTest {
             transport, fallbackWithStub(stubTransport()),
             { "" }, { "tvly-test-token" }
         )
-        val report = chain.search("هدفون", "fa")
+        val report = chain.search("هدفون", "fa", 8, 8, 12, true)
         assertEquals(1, report.hits.size)
         assertEquals(Tavily.ENGINE_ID, report.hits.first().engine)
     }
@@ -169,7 +169,7 @@ class CustomSearchTest {
             transport, fallbackWithStub(transport),
             { "https://searxng.test/" }, { "tvly-test-token" }
         )
-        val report = chain.search("هدفون", "fa")
+        val report = chain.search("هدفون", "fa", 8, 8, 12, true)
         assertTrue(report.hits.isNotEmpty())
         assertTrue(report.perEngine.containsKey("stub"))
     }
@@ -181,7 +181,7 @@ class CustomSearchTest {
             transport, fallbackWithStub(transport),
             { "" }, { "" }
         )
-        val report = chain.search("هدفون", "fa")
+        val report = chain.search("هدفون", "fa", 8, 8, 12, true)
         assertTrue(report.hits.isNotEmpty())
         assertFalse(transport.requested.any { it.second.startsWith("https://searxng.test/") })
         assertFalse(transport.requested.any { it.second.startsWith("https://api.tavily.com/") })
@@ -194,7 +194,7 @@ class CustomSearchTest {
             transport, fallbackWithStub(transport),
             { "https://searxng.test/" }, { "" }
         )
-        val report = chain.searchAll("هدفون", "fa")
+        val report = chain.searchAll("هدفون", "fa", 10)
         assertTrue(report.hits.isNotEmpty())
         assertTrue(report.hits.all { it.engine == Searxng.ENGINE_ID })
     }
