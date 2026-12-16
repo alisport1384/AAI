@@ -29,6 +29,9 @@ class Store(private val context: Context) {
     /** Tavily API token; same Keystore-sealed pattern, never backed up. */
     val tavily: TavilySettings by lazy { TavilySettings(context) }
 
+    /** Manual, read-only knowledge store (second RAG doorway). Never synced or exported on its own. */
+    val manualRag: ManualRagStore by lazy { ManualRagStore(context) }
+
     fun stamp(now: Long = System.currentTimeMillis()): String {
         val fmt = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
         return fmt.format(java.util.Date(now))

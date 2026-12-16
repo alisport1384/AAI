@@ -422,6 +422,12 @@ class Agent(
             step("صفحهٔ کنارگذاشته‌شده", "web.fetch", mapOf("url" to url), why)
         }
 
+        // Visible truth: which search route actually answered this question.
+        val sourceLine = searchSourceLine(outcome, langTag)
+        if (sourceLine != null) {
+            step("منبع جستجو", "search.source", mapOf("source" to sourceLine), sourceLine)
+        }
+
         // ---- save what was learned: categorized, de-duplicated, contradictions resolved ----
         val learned = mutableListOf<String>()
         for (draft in outcome.drafts) {
@@ -538,7 +544,10 @@ class Agent(
         } else if (steps.isNotEmpty()) {
             answer = answer.copy(learned = emptyList())
         }
-        answer = answer.copy(trace = steps.map { "${it.index}. ${it.tool}" }, actions = actions)
+        answer = answer.copy(
+            trace = steps.map { "${it.index}. ${it.tool}" } + (sourceLine?.let { listOf(it) } ?: emptyList()),
+            actions = actions
+        )
 
         // ---- learn from this answer so the next similar question is faster and better ----
         val qModel = QuestionReader.read(target, langTag)
@@ -951,6 +960,28 @@ class Agent(
         val relevance = outcome.evidence.map { it.score }.average().coerceIn(0.0, 1.0)
         val base = 0.24 + 0.10 * hosts.coerceAtMost(4) + 0.26 * relevance + 0.20 * outcome.coverage
         return base.coerceIn(0.1, 0.88)
+    }
+
+    /**
+     * Which search route actually produced the hits — SEARXNG / Tavily / built-in engines —
+     * shown in the answer trace and the step list. Null when nothing produced hits.
+     */
+    private fun searchSourceLine(outcome: ResearchOutcome, langTag: String): String? {
+        val engines = outcome.sourcesUsed.distinct()
+        if (engines.isEmpty()) return null
+        val fromSearxng = engines.any { it == ir.aai.hushyar.domain.Searxng.ENGINE_ID }
+        val fromTavily = engines.any { it == ir.aai.hushyar.domain.Tavily.ENGINE_ID }
+        val externalName = when {
+            fromSearxng -> "SEARXNG"
+            fromTavily -> "Tavily"
+            else -> null
+        }
+        return if (externalName != null) {
+            if (langTag == "en") "search.source: $externalName" else "منبع جستجو: $externalName"
+        } else {
+            val detail = engines.joinToString("، ").take(80)
+            if (langTag == "en") "search.source: built-in ($detail)" else "منبع جستجو: موتورهای داخلی ($detail)"
+        }
     }
 
     private fun stopNote(outcome: ResearchOutcome, langTag: String): List<String> = when (outcome.stop) {

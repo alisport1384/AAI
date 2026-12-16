@@ -137,7 +137,13 @@ class AndroidTools(
     // ---------- knowledge store ----------
 
     override fun knowledgeAnswerable(question: String, limit: Int): List<KnowledgeItem> =
-        repos.knowledgeAnswerable(question, now(), limit)
+        ir.aai.hushyar.domain.ManualRag.answerable(
+            question,
+            repos.knowledgeAnswerable(question, now(), limit),
+            store.manualRag.list(),
+            now(),
+            limit
+        )
 
     override fun knowledgeAll(limit: Int): List<KnowledgeItem> = repos.knowledgeAll(limit)
 

@@ -164,14 +164,23 @@ object DomainPacks {
      * بستهٔ دانش بسازد. تشخیصش با واژه‌های کسب‌وکار است، نه با مدل، تا همیشه کار کند.
      */
     object DomainSetup {
+        // v0.19: tightened — only clear self-introduction patterns create a pack. A mere
+        // mention of «بازار» or «فروشگاه» in a question (a price, a query) must fall through to
+        // the normal answer path instead of being misread as a market introduction.
         private val TRIGGERS = listOf(
-            "فروشگاه", "مغازه", "بازار", "من میفروشم", "من می فروشم", "کار من",
-            "شغل من", "تولید میکنم", "تولید می کنم", "shop", "store", "business"
+            "من فروشگاه", "من مغازه", "فروشگاه من", "مغازه من", "من میفروشم", "من می فروشم",
+            "شغل من", "کار من", "تولید میکنم", "تولید می کنم", "من فروشنده", "من تولیدکننده",
+            "my shop", "my store", "i sell", "i operate"
+        )
+        private val QUESTION_MARKERS = setOf(
+            "قیمت", "چقدر", "چیست", "چیه", "کجا", "کی ", "چطور", "آیا", "کدام", "کجاست",
+            "price", "how", "what", "which", "where", "when", "why"
         )
 
         fun describe(question: String): String? {
             val norm = ir.aai.hushyar.core.Text.normalize(question)
             if (norm.length < 8) return null
+            if (QUESTION_MARKERS.any { norm.contains(it) }) return null
             val hits = TRIGGERS.count { norm.contains(it) }
             return if (hits >= 1) question.take(400) else null
         }

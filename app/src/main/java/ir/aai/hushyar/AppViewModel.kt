@@ -129,6 +129,11 @@ class AppViewModel(
         private set
     var huggingFaceStatus by mutableStateOf(ir.aai.hushyar.domain.HuggingFaceRag.statusLine(repos))
         private set
+    /** v0.19: manual, read-only RAG (second doorway) — never synced, never auto-modified. */
+    var manualRagItems by mutableStateOf(store.manualRag.list())
+        private set
+    var manualRagStatus by mutableStateOf("")
+        private set
     /** v0.18: external search routing — SEARXNG URL (plain preference) + Tavily token (Keystore). */
     var searxngUrl by mutableStateOf(effectiveSearxngUrl())
         private set
@@ -810,6 +815,42 @@ class AppViewModel(
         }
     }
 
+    // ---------- v0.19: manual, read-only RAG (second doorway) ----------
+
+    fun addManualRag(title: String, text: String): Boolean {
+        return runCatching {
+            store.manualRag.add(title, text)
+            manualRagItems = store.manualRag.list()
+            manualRagStatus = manualRagStatusLine(manualRagItems)
+            notice = "دانش دستی اضافه شد؛ فقط خواندنی است و روی این گوشی می‌ماند."
+        }.onFailure { notice = it.message ?: "ذخیرهٔ دانش دستی ناموفق بود" }.isSuccess
+    }
+
+    fun deleteManualRag(id: String): Boolean {
+        return runCatching {
+            val ok = store.manualRag.delete(id)
+            manualRagItems = store.manualRag.list()
+            manualRagStatus = manualRagStatusLine(manualRagItems)
+            if (ok) notice = "دانش دستی حذف شد."
+            ok
+        }.onFailure { notice = it.message ?: "حذف دانش دستی ناموفق بود" }.getOrDefault(false)
+    }
+
+    fun clearManualRag(): Boolean {
+        return runCatching {
+            val count = store.manualRag.clear()
+            manualRagItems = emptyList()
+            manualRagStatus = manualRagStatusLine(emptyList())
+            notice = "دانش دستی پاک شد ($count نکته)."
+            true
+        }.onFailure { notice = it.message ?: "پاک‌سازی دانش دستی ناموفق بود" }.getOrDefault(false)
+    }
+
+    private fun manualRagStatusLine(items: List<ir.aai.hushyar.domain.ManualRagItem>): String {
+        return if (items.isEmpty()) "هنوز دانشی دستی وارد نشده — آنچه وارد می‌کنی فقط روی همین گوشی می‌ماند."
+        else "${items.size} نکتهٔ دستی (محلی، فقط خواندنی)"
+    }
+
     // ---------- جستجوی سفارشی (SEARXNG + Tavily) ----------
     fun saveSearxngUrl(url: String): Boolean {
         val clean = url.trim().removeSuffix("/")
@@ -1256,8 +1297,10 @@ class AppViewModel(
                     "قابلیت غیرفعال است؛ هیچ اتصال یا درخواست شبکه‌ای انجام نشد"
                 )), emptyList())
             }
-            // v0.11: «من فروشگاه تی‌شرت و شلوار هستم» یک پرسش نیست، یک معرفی است. برنامه از آن
+            // v0.11 + v0.19: «من فروشگاه تی‌شرت و شلوار هستم» یک پرسش نیست، یک معرفی است. برنامه از آن
             // بستهٔ دانش می‌سازد و ذخیره می‌کند؛ از آن به بعد همان مسیر بی‌حوزه جواب می‌دهد.
+            // v0.19 — چنین مفاهیمی فقط با الگوی معرفی صریح تشخیص داده می‌شوند؛ جمله‌ای مثل «قیمت بازار …»
+            // نباید به معرفیِ بازار تبدیل شود و پاسخ عادی را نگیرد.
             val setupText = ir.aai.hushyar.domain.DomainPacks.DomainSetup.describe(question)
             if (setupText != null) {
                 repos.putPreference(ir.aai.hushyar.domain.AnyDomainBrain.CUSTOM_DOMAIN_KEY, setupText)
@@ -1288,6 +1331,15 @@ class AppViewModel(
                 )
             }
 
+            // Manual knowledge is read with the same scorer as stored knowledge: the agent sees
+            // the user's manual RAG as fresh-enough, long-lived rows (never as current price evidence).
+            val manualAwareKnowledgeAnswerable = { q: String, limit: Int ->
+                ir.aai.hushyar.domain.ManualRag.answerable(
+                    q, repos.knowledgeAnswerable(q, System.currentTimeMillis(), limit),
+                    store.manualRag.list(), System.currentTimeMillis(), limit
+                )
+            }
+
             // v0.9: the local model is the brain. It is told the market, the standing goals and how
             // much is already stored, then chooses one action; the code below only carries it out.
             // Without a model — or when the model answers with something unusable — the same
@@ -1303,8 +1355,8 @@ class AppViewModel(
                 marketSells = pack?.categories?.take(3)?.joinToString("، ").orEmpty(),
                 knownFacts = known.size,
                 knownDomains = known.map { it.domain }.filter { it.isNotBlank() }.distinct().size,
-                memoryHit = repos.knowledgeAnswerable(question, now = System.currentTimeMillis(), limit = 3).isNotEmpty(),
-                topFacts = repos.knowledgeAnswerable(question, now = System.currentTimeMillis(), limit = 3)
+                memoryHit = manualAwareKnowledgeAnswerable(question, 3).isNotEmpty(),
+                topFacts = manualAwareKnowledgeAnswerable(question, 3)
                     .map { it.claim },
                 marketAttributes = pack?.attributes?.map { it.label }.orEmpty(),
                 gaps = known.isEmpty().let { if (it) listOf("چیزی ذخیره نشده") else emptyList() },
@@ -1388,7 +1440,7 @@ class AppViewModel(
             val spec = localModel.spec
             val phraserFactory: (String) -> ir.aai.hushyar.domain.Phraser = { lang ->
                 if (localModel.usingForAnswers && engine.ready) {
-                    LocalPhraser(lang, engine, spec, directive = directive())
+                    LocalPhraser(lang, engine, spec, directive = directive(), history = prior)
                 } else {
                     TemplatePhraser(lang)
                 }
@@ -1495,6 +1547,8 @@ class AppViewModel(
         totalKnowledgeCount = snapshot.totalKnowledge
         researchDepth = snapshot.depth
         goals = snapshot.goals
+        manualRagItems = store.manualRag.list()
+        manualRagStatus = manualRagStatusLine(store.manualRag.list())
         probes = snapshot.probes
         engineCount = snapshot.engineCount
         planLines = snapshot.planLines
@@ -1830,7 +1884,9 @@ class AppViewModel(
 
     fun resetAll() {
         if (chatBusy || loading) { notice = "تا پایان پاسخ جاری برای پاک‌سازی صبر کن."; return }
-        io({ repos.resetEverything(); Unit }) {
+        io({ repos.resetEverything(); store.manualRag.clear(); Unit }) {
+            manualRagItems = emptyList()
+            manualRagStatus = manualRagStatusLine(emptyList())
             pack = null
             manifest = null
             listings = emptyList()

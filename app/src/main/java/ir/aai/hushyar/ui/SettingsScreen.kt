@@ -240,6 +240,20 @@ fun SettingsScreen(vm: AppViewModel) {
 
         HorizontalDivider()
 
+        // v0.19: explicit search-source stack — the order and the state of each route.
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("منبع جستجوی فعال (ترتیب)", style = MaterialTheme.typography.titleSmall)
+                Text("این بهترین فهرست این است که اپ کدام جستجو را برای پرسش می‌گیرد؛ پاسخِ هر پرسش هم در گزارشِ آن پاسخ («منبع جستجو») مشخص می‌شود.", style = MaterialTheme.typography.bodySmall)
+                Text("۱. SEARXNG — ${vm.searxngUrl.ifBlank { "غیرفعال (نشانی تنظیم نشده)" }}", style = MaterialTheme.typography.bodySmall)
+                Text("۲. Tavily — ${if (vm.tavilyTokenConfigured) "توکن ذخیره‌شده" else "تنظیم نشده"}", style = MaterialTheme.typography.bodySmall)
+                Text("۳. موتورهای داخلی — فعال (${Txt.numEn(vm.engineCount.toLong())} موتور)", style = MaterialTheme.typography.bodySmall)
+                Text("جریان: SEARXNG → Tavily → موتورهای داخلی. اگر SEARXNG پاسخ نداد، Tavily و در آخر موتورهای داخلی استفاده می‌شود.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        HorizontalDivider()
+
         // Settings backup is a separate, checksummed JSON file; no knowledge rows or secrets are included.
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

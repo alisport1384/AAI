@@ -50,6 +50,8 @@ fun KnowledgeScreen(vm: AppViewModel) {
     var fullBackupToExport by remember { mutableStateOf<String?>(null) }
     var knowledgeImportUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var showKnowledgeImportDialog by remember { mutableStateOf(false) }
+    var manualRagTitle by remember { mutableStateOf("") }
+    var manualRagText by remember { mutableStateOf("") }
     val fullBackupExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val name = fullBackupToExport
         if (uri != null && name != null) vm.exportBackupToUri(name, uri)
@@ -134,6 +136,60 @@ fun KnowledgeScreen(vm: AppViewModel) {
                     OutlinedButton(onClick = { vm.clearHuggingFaceToken() }, enabled = !vm.loading, modifier = Modifier.fillMaxWidth()) { Text("پاک‌کردن توکن ذخیره‌شده از این گوشی") }
                 }
                 Text("همگام‌سازی تکراری بی‌خطر است؛ چانک‌ها با شناسهٔ پایدار به‌روزرسانی می‌شوند. منبع و فایل HF به‌عنوان استناد نگه داشته می‌شوند.", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+
+        // v0.19: manual, read-only RAG — second doorway for hand-given knowledge.
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("اتصال RAG دستی — دانش دستی (فقط خواندنی)", style = MaterialTheme.typography.titleSmall)
+                Text("دانشی که دستی وارد می‌کنی، محلی می‌ماند و صرفاً برای پاسخ‌دادن خوانده می‌شود — هیچ تغییر خودکاری، هیچ نوشتنی به سرور HF، و هیچ ورود به جدول دانش نمی‌شود. این بخش فقط خواندنی است؛ تنها کاربر آن را می‌سازد و حذف می‌کند.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = manualRagTitle,
+                    onValueChange = { manualRagTitle = it },
+                    label = { Text("عنوان / موضوع (اختیاری)") },
+                    placeholder = { Text("مثلاً: کارخانهٔ ورق، قیمت روز، محدودیت‌بندها") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                OutlinedTextField(
+                    value = manualRagText,
+                    onValueChange = { manualRagText = it },
+                    label = { Text("دانش (حداقل ۳۰ نویسه)") },
+                    placeholder = { Text("نکتهٔ لازم برای مدل: مثال — «ورق ۲٫۵ میلی‌متر: وزنی که کسی نمی‌داند: ...»") },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 5
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            if (vm.addManualRag(manualRagTitle, manualRagText)) {
+                                manualRagTitle = ""
+                                manualRagText = ""
+                            }
+                        },
+                        enabled = manualRagText.trim().length >= 30 && !vm.loading,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("افزودن دانش دستی") }
+                    OutlinedButton(
+                        onClick = { vm.clearManualRag() },
+                        enabled = vm.manualRagItems.isNotEmpty() && !vm.loading,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("پاک‌سازی همه") }
+                }
+                Text(vm.manualRagStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (vm.manualRagItems.isEmpty()) Body("هنوز دانشی دستی وارد نشده.")
+                else vm.manualRagItems.takeLast(5).reversed().forEach { item ->
+                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(item.title.ifBlank { "دانش دستی" }, style = MaterialTheme.typography.titleSmall)
+                            Text(item.text.take(140), style = MaterialTheme.typography.bodySmall)
+                            Text("«${item.createdAt.takeIf { it > 0 }?.let { ir.aai.hushyar.core.Jalali.format(it) } ?: "—"}»", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = { vm.deleteManualRag(item.id) }) { Text("حذف") }
+                        }
+                    }
+                }
+                if (vm.manualRagItems.size > 5) Text("و ${vm.manualRagItems.size - 5} نکتهٔ دیگر (نمایش کامل در بک‌اند)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("ترتیب جستجوی وب در اپ: ۱. SEARXNG، ۲. Tavily، ۳. موتورهای داخلی؛ هر پاسخ در گزارش خود «منبع جستجو» را نشان می‌دهد.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 

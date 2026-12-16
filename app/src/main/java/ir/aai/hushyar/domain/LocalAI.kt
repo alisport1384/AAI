@@ -330,12 +330,47 @@ object LocalPrompt {
         }
     }
 
+    /**
+     * v0.19 — past turns of this conversation, as clearly-labelled context. The history is never
+     * a source of evidence: the block says so explicitly, and the grounding check still rejects
+     * any number the draft does not contain. This is the one place the model of the *answer path*
+     * sees the conversation so far (the GREET branch already passes history to LocalChatter).
+     */
+    fun historyBlock(lang: String, history: List<ChatTurn>): String? {
+        val recent = history.filter { it.answer != null && it.answer!!.text.isNotBlank() }.takeLast(3)
+        if (recent.isEmpty()) return null
+        val fa = lang != "en"
+        val sb = StringBuilder()
+        sb.append(
+            if (fa) "گفت‌وگوی همین گفت‌وگو (فقط زمینه — نه شاهد تازه؛ عدد/قیمت پاسخ قبلی شاهدِ پاسخ تازه نیست):\n"
+            else "This conversation (context only — never evidence; an old answer is not evidence for this answer):\n"
+        )
+        recent.forEach { turn ->
+            sb.append(if (fa) "کاربر: " else "user: ")
+                .append(turn.question.take(140))
+                .append("\n")
+                .append(if (fa) "هوشیار (پاسخ قبلی): " else "assistant (previous answer): ")
+                .append(turn.answer!!.text.take(140))
+                .append('\n')
+        }
+        sb.append(
+            if (fa) "نکته: فقط بر اساس «دادهٔ» داده‌شده پاسخ بده؛ از زمینه چیزی به‌عنوان شاهد نفرست.\n"
+            else "Rule: answer only from the given «Data:»; never send history as evidence.\n"
+        )
+        return sb.toString()
+    }
+
     fun groundedRewrite(
         spec: ModelSpec,
         lang: String,
         draft: AnswerDraft,
-        directive: String = ""
-    ): String = chat(spec.family, systemWithDirective(lang, directive), groundedUser(lang, draft), example(lang))
+        directive: String = "",
+        history: List<ChatTurn> = emptyList()
+    ): String {
+        val block = historyBlock(lang, history)
+        val user = if (block == null) groundedUser(lang, draft) else block + groundedUser(lang, draft)
+        return chat(spec.family, systemWithDirective(lang, directive), user, example(lang))
+    }
 
     /** «هدف/محیط/پرامپت کلی» کاربر، پیش از قاعده‌های ثابتِ شاهد و عدد. */
     fun systemWithDirective(lang: String, directive: String): String {
@@ -504,7 +539,9 @@ class LocalPhraser(
     private val fallback: Phraser = TemplatePhraser(lang),
     private val maxTokens: Int = 160,
     /** v0.12: دستور کلی کاربر از صفحهٔ بک‌اند (هدف/محیط/پرامپت) — پیش از دستور پیش‌فرض. */
-    private val directive: String = ""
+    private val directive: String = "",
+    /** v0.19: past turns of this conversation (context only, never evidence). */
+    private val history: List<ChatTurn> = emptyList()
 ) : Phraser {
 
     var lastVerdict: Verdict? = null
@@ -520,7 +557,7 @@ class LocalPhraser(
 
         // v0.12: the user's own directive (goal + environment + global prompt) leads the
         // instructions. It can never change the numbers or the evidence rules — those come after it.
-        val prompt = LocalPrompt.groundedRewrite(spec, lang, draft, directive)
+        val prompt = LocalPrompt.groundedRewrite(spec, lang, draft, directive, history)
         val generation = generator.generate(prompt, maxTokens)
         val text = generation.text?.trim().orEmpty()
         val verdict = if (text.isEmpty()) {

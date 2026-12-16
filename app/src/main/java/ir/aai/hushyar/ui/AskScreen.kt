@@ -275,7 +275,7 @@ private fun stepLabel(tool: String): String = when (tool) {
     "input" -> "دریافت پرسش"; "sources.fetch" -> "بازکردن منبع"; "sources.read" -> "خواندن منبع"
     "knowledge.store" -> "ثبت در دانش"; "knowledge.lookup", "knowledge.answer" -> "بررسی دانش"
     "catalog.ask" -> "بررسی داده‌های محلی"; "memory.search", "memory.write" -> "بررسی حافظه"
-    "research.start", "web.search", "search.extract" -> "پژوهش وب"; "web.fetch" -> "خواندن صفحهٔ وب"
+    "research.start", "web.search", "search.extract" -> "پژوهش وب"; "web.fetch" -> "خواندن صفحهٔ وب"; "search.source" -> "منبع جستجو"
     "brain/local-model" -> "مدل محلی"; "brain/rules" -> "قاعدهٔ محلی"; else -> "گام بررسی"
 }
 

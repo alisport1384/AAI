@@ -53,6 +53,8 @@ data class ResearchOutcome(
     val skipped: List<Pair<String, String>> = emptyList(),
     /** Which endpoint actually answered, when it was not the engine's ordinary HTML page. */
     val notes: Map<String, String> = emptyMap(),
+    /** Distinct engine ids that produced hits across the rounds (e.g. "searxng", "tavily"). */
+    val sourcesUsed: List<String> = emptyList(),
     /** How the question was read, and whether an actual answer (not just topical text) was found. */
     val model: QuestionModel? = null,
     val answer: AnswerPlan? = null
@@ -101,6 +103,7 @@ class DeepResearcher(
         val seen = mutableSetOf<String>()
         val failures = LinkedHashMap<String, String>()
         val notes = LinkedHashMap<String, String>()
+        val sourcesUsed = mutableListOf<String>()
         val skipped = mutableListOf<Pair<String, String>>()
         val rounds = mutableListOf<ResearchRound>()
         var evidence: List<Evidence> = emptyList()
@@ -126,6 +129,9 @@ class DeepResearcher(
             }
             report.failures.forEach { (engine, reason) -> failures.putIfAbsent(engine, reason) }
             report.notes.forEach { (engine, note) -> notes.putIfAbsent(engine, note) }
+            report.hits.map { it.engine }.filter { it.isNotBlank() }.forEach { engine ->
+                if (engine !in sourcesUsed) sourcesUsed.add(engine)
+            }
 
             val fresh = report.hits.filter { it.url !in seen }.take(budget.pagesPerRound)
             var fetched = 0
@@ -208,6 +214,7 @@ class DeepResearcher(
             stop = stop,
             failures = failures,
             notes = notes,
+            sourcesUsed = sourcesUsed.toList(),
             skipped = skipped.toList(),
             model = model,
             answer = plan
