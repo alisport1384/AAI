@@ -1,5 +1,7 @@
 package ir.aai.hushyar.domain
 
+import ir.aai.hushyar.core.GgufHeader
+import ir.aai.hushyar.core.MiniJson
 import ir.aai.hushyar.core.Text as Txt
 
 /**
@@ -33,6 +35,85 @@ data class ModelSpec(
 ) {
     val megabytes: Long get() = bytes / (1024 * 1024)
     val sizeLabel: String get() = "${Txt.num(megabytes)} مگابایت"
+
+    /** True for a file the user brought from the phone: there is nowhere to download it from. */
+    val custom: Boolean get() = CustomModels.isId(id)
+}
+
+/**
+ * v0.19 — models the app has never heard of.
+ *
+ * The user trains their own GGUF; it has no link and no pin in [ModelCatalog]. What makes such a
+ * file usable is not a hash we know in advance but a header the engine can read, so the spec is
+ * *built from the file*: architecture → prompt template, real size, real SHA-256. The SHA-256 is
+ * also the identity: importing the same file twice is one model, two different files are two.
+ */
+object CustomModels {
+
+    private const val PREFIX = "custom-"
+    private val ID = Regex("custom-[0-9a-f]{16}")
+
+    fun isId(id: String?): Boolean = id != null && ID.matches(id)
+
+    /** `general.architecture` → the chat template the prompts must be wrapped in. */
+    fun familyOf(architecture: String?): String = when {
+        architecture == null -> ModelCatalog.GENERIC_FAMILY
+        architecture.startsWith("qwen3") -> "qwen3"
+        architecture.startsWith("qwen2") -> "qwen2.5"
+        architecture.startsWith("gemma3") -> "gemma3"
+        else -> ModelCatalog.GENERIC_FAMILY
+    }
+
+    fun specOf(displayName: String?, header: GgufHeader, bytes: Long, sha256: String): ModelSpec {
+        val id = PREFIX + sha256.lowercase().take(16)
+        val shown = displayName.orEmpty().substringAfterLast('/').trim()
+            .let { if (it.endsWith(".gguf", ignoreCase = true)) it.dropLast(5) else it }
+            .filter { it.code >= 32 }
+        return ModelSpec(
+            id = id,
+            title = shown.ifBlank { header.name.orEmpty().trim() }.ifBlank { "مدل من" }.take(80),
+            family = familyOf(header.architecture),
+            fileName = "$id.gguf",
+            url = "",
+            bytes = bytes,
+            sha256 = sha256.lowercase(),
+            contextTokens = 4_096,
+            license = "فایل خودت",
+            note = "از حافظهٔ گوشی اضافه شده؛ معماری ${header.architecture ?: "نامعلوم"}، " +
+                "${Txt.num(header.tensorCount)} تانسور. لینک دانلود ندارد، پس پیش از حذف، فایل اصلی را نگه دار."
+        )
+    }
+
+    /** One small JSON next to the weights: the file and what we know about it live together. */
+    fun encode(spec: ModelSpec): String = MiniJson.write(
+        MiniJson.obj(
+            "id" to MiniJson.str(spec.id),
+            "title" to MiniJson.str(spec.title),
+            "family" to MiniJson.str(spec.family),
+            "bytes" to MiniJson.str(spec.bytes.toString()),
+            "sha256" to MiniJson.str(spec.sha256),
+            "note" to MiniJson.str(spec.note)
+        ),
+        pretty = false
+    )
+
+    fun decode(text: String): ModelSpec? = runCatching {
+        val root = MiniJson.parse(text).fieldsOrEmpty
+        val id = root["id"]?.asStringOrNull()?.takeIf { isId(it) } ?: return null
+        val sha = root["sha256"]?.asStringOrNull()?.takeIf { it.startsWith(id.removePrefix(PREFIX)) } ?: return null
+        ModelSpec(
+            id = id,
+            title = root["title"]?.asStringOrNull().orEmpty().ifBlank { "مدل من" },
+            family = root["family"]?.asStringOrNull() ?: ModelCatalog.GENERIC_FAMILY,
+            fileName = "$id.gguf",
+            url = "",
+            bytes = root["bytes"]?.asStringOrNull()?.toLongOrNull()?.takeIf { it > 0 } ?: return null,
+            sha256 = sha,
+            contextTokens = 4_096,
+            license = "فایل خودت",
+            note = root["note"]?.asStringOrNull().orEmpty()
+        )
+    }.getOrNull()
 }
 
 /**
@@ -202,7 +283,16 @@ object ModelCatalog {
 
     val recommended: ModelSpec = all.first { it.recommended }
 
-    fun find(id: String?): ModelSpec = byId[id] ?: recommended
+    /** Models imported from the phone. Read from the models folder at start and after an import. */
+    @Volatile
+    var custom: List<ModelSpec> = emptyList()
+
+    /** Everything the user can choose: their own files first, then the downloadable list. */
+    val selectable: List<ModelSpec> get() = custom + all
+
+    fun lookup(id: String?): ModelSpec? = byId[id] ?: custom.firstOrNull { it.id == id }
+
+    fun find(id: String?): ModelSpec = lookup(id) ?: recommended
 
     /** Which template to use when we do not recognise the family. */
     const val GENERIC_FAMILY = "generic"
@@ -214,6 +304,9 @@ object ModelCatalog {
  *  2. phrase the re-writing instruction so a small model cannot invent anything.
  */
 object LocalPrompt {
+
+    /** What Qwen3's own template writes when thinking is switched off. */
+    private const val EMPTY_THINK = "\u003cthink\u003e\n\n\u003c/think\u003e\n\n"
 
     /**
      * v0.11 — پرسشی که مدل را از «بازنویس» به «یادگیرنده» تبدیل می‌کند: از یک متن، ویژگی و عدد
@@ -307,7 +400,11 @@ object LocalPrompt {
                 append("<|im_start|>assistant\n").append(example.second).append("<|im_end|>\n")
             }
             append("<|im_start|>user\n").append(user).append(" /no_think").append("<|im_end|>\n")
-            append("<|im_start|>assistant\n")
+            // v0.19: `/no_think` alone still makes the model *write* an empty think block first.
+            // Measured on the real 0.6B file: the planner's first line was then always the tag, so
+            // no decision of the model was ever read. The official template (enable_thinking=false)
+            // pre-fills that block; doing the same makes the first token the answer.
+            append("<|im_start|>assistant\n").append(EMPTY_THINK)
         }
         "gemma3" -> buildString {
             // Gemma has no system role: the instruction rides in the first user turn.

@@ -28,7 +28,6 @@ import ir.aai.hushyar.data.ModelStore
 import ir.aai.hushyar.data.ProactiveRunner
 import ir.aai.hushyar.data.Repos
 import ir.aai.hushyar.data.Store
-import ir.aai.hushyar.domain.Agent
 import ir.aai.hushyar.domain.AgentStep
 import ir.aai.hushyar.domain.AnalysisResult
 import ir.aai.hushyar.domain.Analyzer
@@ -66,13 +65,11 @@ import ir.aai.hushyar.domain.LocalPlanner
 import ir.aai.hushyar.domain.LocalChatter
 import ir.aai.hushyar.domain.LocalGeneration
 import ir.aai.hushyar.domain.LocalModelUi
-import ir.aai.hushyar.domain.LocalPhraser
 import ir.aai.hushyar.domain.LogEvent
 import ir.aai.hushyar.domain.ModelCatalog
 import ir.aai.hushyar.domain.ModelPhase
 import ir.aai.hushyar.domain.StudyBudget
 import ir.aai.hushyar.domain.StudyTrigger
-import ir.aai.hushyar.domain.TemplatePhraser
 import ir.aai.hushyar.domain.replyLine
 import ir.aai.hushyar.domain.PackBuildResult
 import ir.aai.hushyar.domain.PackCodec
@@ -137,6 +134,15 @@ class AppViewModel(
     /** v0.18: external search routing — SEARXNG URL (plain preference) + Tavily token (Keystore). */
     var searxngUrl by mutableStateOf(effectiveSearxngUrl())
         private set
+    /** v0.19: EdgeSearch — the default first route. Empty = the user switched it off. */
+    var edgeSearchUrl by mutableStateOf(effectiveEdgeUrl())
+        private set
+    /** v0.19: which search engine is being asked right now; null when no answer is in progress. */
+    var searchRoute by mutableStateOf<String?>(null)
+        private set
+    /** v0.19: search → find → analyse, as it happens. */
+    var answerStage by mutableStateOf<String?>(null)
+        private set
     var tavilyTokenConfigured by mutableStateOf(store.tavily.hasToken())
         private set
     var notice by mutableStateOf<String?>(null)
@@ -194,7 +200,10 @@ class AppViewModel(
         usingForAnswers = repos.preference(KEY_MODEL_USE) == "1"
     ))
         private set
-    /** وقتی روشن است، محاسبه و سوال مستقیم مستقیماً به مدل lokal می‌رود (بدون جستجوب وب). */
+    /** The models the user can pick: their own files first, then the downloadable catalogue. */
+    var modelOptions by mutableStateOf(ModelCatalog.selectable)
+        private set
+    /** v0.19: پاسخ سریع — یک جستجو و جواب از خلاصهٔ نتیجه‌ها، بدون بازکردن صفحه‌ها. جستجو حذف نمی‌شود. */
     var directModel by mutableStateOf(repos.preference(KEY_DIRECT_MODEL) == "1")
         private set
     var localProof by mutableStateOf<String?>(null)
@@ -256,6 +265,9 @@ class AppViewModel(
     // the real GGUF header and the real memory numbers of this phone.
     private val engine = LocalEngine().also { e -> e.diagnosisFor = { spec, file -> modelFailureReport(spec, file) } }
     @Volatile private var downloading = false
+    @Volatile private var importing = false
+    /** The background load after a start; a question asked meanwhile waits for it. */
+    private var modelLoading: kotlinx.coroutines.Job? = null
     val isDownloading: Boolean get() = downloading
 
     private val qa = QaEngine()
@@ -268,13 +280,18 @@ class AppViewModel(
 
     @Volatile private var sourceEpoch = 0
 
-    private val search = SearchChainFactory.ofWithSources(repos, store)
+    private val search = SearchChainFactory.ofWithSources(repos, store).also { chain ->
+        // Background passes share this chain; only what serves the answer in progress is shown.
+        chain.onRoute = { event -> if (answerStage != null) searchRoute = event.line() }
+    }
     private val tools = AndroidTools(repos, store, search)
     private val proactive = ProactiveRunner(repos, tools)
 
     init {
         refresh()
+        reloadModels()
         refreshLocal()
+        autoLoadModel()
         reloadBackend()
         reloadChats()
         // Auto-seed IronPin offline knowledge on first launch (idempotent)
@@ -290,6 +307,9 @@ class AppViewModel(
     private fun effectiveSearxngUrl(): String =
         repos.preference(SearchChainFactory.KEY_SEARXNG_URL) ?: SearchChain.DEFAULT_SEARXNG_URL
 
+    private fun effectiveEdgeUrl(): String =
+        repos.preference(SearchChainFactory.KEY_EDGE_URL) ?: ir.aai.hushyar.domain.EdgeSearch.DEFAULT_URL
+
     /** Reads the backend page's settings (goal / environment / global prompt / sources / logging). */
     fun reloadBackend() {
         goalText = repos.preference(KEY_GOAL).orEmpty()
@@ -300,6 +320,7 @@ class AppViewModel(
         logging = repos.loggingEnabled()
         logLines = if (logging) runCatching { repos.audits(120) }.getOrDefault(emptyList()) else emptyList()
         searxngUrl = effectiveSearxngUrl()
+        edgeSearchUrl = effectiveEdgeUrl()
         tavilyTokenConfigured = store.tavily.hasToken()
     }
 
@@ -528,18 +549,70 @@ class AppViewModel(
     }
 
     fun chooseModel(id: String) {
-        if (!ModelCatalog.byId.containsKey(id)) return
+        val spec = ModelCatalog.lookup(id) ?: return
+        if (loading || chatBusy) { notice = "تا پایان کار جاری برای عوض‌کردن مدل صبر کن."; return }
         repos.putPreference(KEY_MODEL_ID, id)
-        engine.unload()
-        localModel = localModel.copy(specId = id, downloadedBytes = 0, totalBytes = ModelCatalog.find(id).bytes)
-        refreshLocal()
-        notice = "مدل انتخابی: ${ModelCatalog.find(id).title}"
+        localModel = localModel.copy(specId = id, downloadedBytes = 0, totalBytes = spec.bytes)
+        io({
+            engine.unload()
+            if (localModel.usingForAnswers && modelStore.installed(spec)) loadGuarded(spec) else null
+        }) { loaded ->
+            refreshLocal()
+            notice = "مدل انتخابی: ${spec.title}" + when (loaded) {
+                true -> " — در حافظه بارگذاری شد."
+                false -> " — بارگذاری نشد: ${engine.lastError}"
+                null -> ""
+            }
+        }
+    }
+
+    /** The custom models are whatever is really in the models folder, read again after every change. */
+    private fun reloadModels() {
+        ModelCatalog.custom = runCatching { modelStore.customModels() }.getOrDefault(emptyList())
+        modelOptions = ModelCatalog.selectable
+        // An id restored from another phone's settings has no file here; show the real selection.
+        if (ModelCatalog.lookup(localModel.specId) == null) localModel = localModel.copy(specId = ModelCatalog.recommended.id)
+    }
+
+    /**
+     * Loads a model with a mark on disk while it happens. A GGUF that crashes the native engine
+     * takes the process with it; the mark that stays behind is how the next start knows not to
+     * load the same file by itself again (see [autoLoadModel]).
+     */
+    private fun loadGuarded(spec: ir.aai.hushyar.domain.ModelSpec): Boolean {
+        repos.putPreference(KEY_MODEL_LOADING, spec.id)
+        val loaded = engine.load(modelStore.file(spec), spec)
+        repos.putPreference(KEY_MODEL_LOADING, "")
+        return loaded
+    }
+
+    /**
+     * v0.19: until now "answer with the local model" stayed on after a restart while no model was in
+     * memory, so every answer silently came without it. The chosen model is loaded in the background.
+     */
+    private fun autoLoadModel() {
+        val spec = localModel.spec
+        if (!localModel.usingForAnswers || engine.ready || !engine.nativeAvailable || !modelStore.installed(spec)) return
+        if (repos.preference(KEY_MODEL_LOADING) == spec.id) {
+            repos.putPreference(KEY_MODEL_LOADING, "")
+            notice = "بارگذاری قبلی «${spec.title}» نیمه‌کاره ماند، پس این بار خودکار بارگذاری نشد. از تنظیمات «بارگذاری در RAM» را بزن."
+            return
+        }
+        modelLoading = viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) { runCatching { loadGuarded(spec) }.getOrDefault(false) }
+            refreshLocal()
+            if (!loaded) notice = "مدل «${spec.title}» خودکار بارگذاری نشد: ${engine.lastError}"
+        }
     }
 
     /** One download, resumed if it was interrupted, verified by size and SHA-256. */
     fun downloadModel() {
         if (downloading) return
         val spec = localModel.spec
+        if (spec.custom) {
+            notice = "«${spec.title}» لینک دانلود ندارد؛ با «افزودن مدل از گوشی» فایلش را انتخاب کن."
+            return
+        }
         downloading = true
         localModel = localModel.copy(phase = ModelPhase.DOWNLOADING, totalBytes = spec.bytes, message = null)
         viewModelScope.launch {
@@ -556,7 +629,7 @@ class AppViewModel(
             when (result) {
                 is InstallResult.Installed -> {
                     repos.audit("user", "model.install", spec.id, "${spec.bytes} bytes sha256=${spec.sha256.take(12)}")
-                    val loaded = withContext(Dispatchers.IO) { engine.load(modelStore.file(spec), spec) }
+                    val loaded = withContext(Dispatchers.IO) { loadGuarded(spec) }
                     localModel = localModel.copy(
                         phase = ModelPhase.READY,
                         downloadedBytes = spec.bytes,
@@ -586,16 +659,28 @@ class AppViewModel(
 
     fun cancelDownload() {
         downloading = false
+        importing = false
     }
 
     fun deleteModel() {
+        if (loading || chatBusy) { notice = "تا پایان کار جاری برای حذف مدل صبر کن."; return }
         val spec = localModel.spec
-        engine.unload()
-        val removed = modelStore.delete(spec)
-        repos.audit("user", "model.delete", spec.id, "removed=$removed")
-        localModel = localModel.copy(downloadedBytes = 0, phase = ModelPhase.MISSING, engineReady = false, message = null)
-        refreshLocal()
-        notice = if (removed) "فایل مدل از دستگاه حذف شد." else "فایلی برای حذف نبود."
+        io({
+            engine.unload()
+            modelStore.delete(spec)
+        }) { removed ->
+            repos.audit("user", "model.delete", spec.id, "removed=$removed")
+            localModel = localModel.copy(downloadedBytes = 0, phase = ModelPhase.MISSING, engineReady = false, message = null)
+            reloadModels()
+            // A deleted custom model no longer exists in the list; the selection moves off it.
+            if (spec.custom) repos.putPreference(KEY_MODEL_ID, localModel.specId)
+            refreshLocal()
+            notice = when {
+                !removed -> "فایلی برای حذف نبود."
+                spec.custom -> "«${spec.title}» از برنامه حذف شد؛ فایل اصلی روی گوشی دست نخورد."
+                else -> "فایل مدل از دستگاه حذف شد."
+            }
+        }
     }
 
     /**
@@ -619,48 +704,64 @@ class AppViewModel(
     }
 
     /**
-     * Brings back a previously saved GGUF. The SHA-256 decides which model it is, so the file
-     * can be any of the catalogue entries — the selection follows the file.
+     * Adds a GGUF from the phone's storage. A catalogue file is recognised by its SHA-256; any other
+     * valid GGUF becomes a custom model (v0.19). The selection follows the file, it is loaded at
+     * once, and answering with it is switched on — that is why someone brings a model.
      */
     fun restoreModelFromFile(uri: android.net.Uri) {
+        if (loading || chatBusy || downloading) { notice = "تا پایان کار جاری برای افزودن مدل صبر کن."; return }
+        importing = true
         io({
-            transfer.import(
-                openInput = { store.openInput(uri) },
-                onProgress = { done, total ->
-                    localModel = localModel.copy(
-                        phase = ModelPhase.DOWNLOADING,
-                        downloadedBytes = done,
-                        totalBytes = if (total > 0) total else localModel.totalBytes
-                    )
-                }
-            )
-        }) { result ->
+            val (name, size) = store.describe(uri)
+            val result = runCatching {
+                transfer.import(
+                    openInput = { store.openInput(uri) },
+                    acceptCustom = true,
+                    displayName = name,
+                    expectedBytes = size,
+                    onProgress = { done, total ->
+                        localModel = localModel.copy(
+                            phase = ModelPhase.DOWNLOADING,
+                            downloadedBytes = done,
+                            totalBytes = if (total > 0) total else 0
+                        )
+                    },
+                    isCancelled = { !importing }
+                )
+            }.getOrElse { ImportResult.Failed("خواندن فایل ناموفق بود: ${it.message ?: it.javaClass.simpleName}") }
+            importing = false
+            val loaded = if (result is ImportResult.Installed) {
+                engine.unload()
+                loadGuarded(result.spec)
+            } else false
+            result to loaded
+        }) { (result, loaded) ->
             when (result) {
                 is ImportResult.Installed -> {
-                    repos.putPreference(KEY_MODEL_ID, result.spec.id)
-                    engine.unload()
-                    repos.audit("user", "model.import", result.spec.id, "sha256 verified")
-                    localModel = localModel.copy(specId = result.spec.id, downloadedBytes = result.spec.bytes)
-                    val loaded = engine.load(modelStore.file(result.spec), result.spec)
+                    val spec = result.spec
+                    repos.putPreference(KEY_MODEL_ID, spec.id)
+                    repos.audit("user", "model.import", spec.id, "${spec.bytes} bytes sha256=${spec.sha256.take(12)}")
+                    if (loaded) repos.putPreference(KEY_MODEL_USE, "1")
+                    reloadModels()
                     localModel = localModel.copy(
-                        engineReady = loaded,
-                        backend = engine.backend,
-                        message = if (loaded) null else engine.lastError
+                        specId = spec.id, downloadedBytes = spec.bytes,
+                        usingForAnswers = localModel.usingForAnswers || loaded
                     )
                     refreshLocal()
                     notice = if (loaded) {
-                        "مدل «${result.spec.title}» از فایل برگردانده و بارگذاری شد؛ دانلودی لازم نبود."
+                        "مدل «${spec.title}» اضافه و بارگذاری شد و از این پس تحلیل جواب‌ها را می‌نویسد."
                     } else {
-                        "فایل تأیید شد ولی بارگذاری نشد: ${engine.lastError}"
+                        "مدل «${spec.title}» اضافه شد ولی بارگذاری نشد: ${engine.lastError}"
                     }
                 }
                 is ImportResult.Failed -> {
-                    localModel = localModel.copy(phase = ModelPhase.MISSING, message = result.reason)
+                    refreshLocal()
+                    localModel = localModel.copy(message = result.reason)
                     notice = result.reason
                 }
                 ImportResult.Cancelled -> {
                     refreshLocal()
-                    notice = "بازیابی فایل لغو شد."
+                    notice = "افزودن مدل لغو شد."
                 }
             }
         }
@@ -709,7 +810,7 @@ class AppViewModel(
     /** Loads the verified file into RAM now (first load of the session costs a few seconds). */
     fun loadModelNow() {
         val spec = localModel.spec
-        io({ engine.load(modelStore.file(spec), spec) }) { loaded ->
+        io({ loadGuarded(spec) }) { loaded ->
             localModel = localModel.copy(
                 engineReady = loaded,
                 phase = if (loaded) ModelPhase.READY else localModel.phase,
@@ -725,20 +826,20 @@ class AppViewModel(
         localModel = localModel.copy(usingForAnswers = enabled)
         if (enabled && !engine.ready && modelStore.installed(localModel.spec)) loadModelNow()
         notice = if (enabled) {
-            "بازنویسی پاسخ‌ها با مدل محلی روشن شد (شاهدها و اعداد از قبل همان‌اند)."
+            "از این پس مدل محلی تحلیل جواب‌ها را از روی نتیجه‌های جستجو می‌نویسد."
         } else {
-            "بازنویسی پاسخ‌ها با قالب قطعی برگشت."
+            "تحلیل جواب‌ها با قاعده‌های خود برنامه نوشته می‌شود."
         }
     }
 
-    /** وقتی روشن است، محاسبه و سوال مستقیم مستقیماً به مدل lokal می‌رود (بدون جستجوب وب). */
+    /** v0.19: این کلید دیگر جستجو را حذف نمی‌کند؛ فقط بازکردن صفحه‌ها را کنار می‌گذارد تا جواب زودتر برسد. */
     fun toggleDirectModel(enabled: Boolean) {
         repos.putPreference(KEY_DIRECT_MODEL, if (enabled) "1" else "0")
         directModel = enabled
         notice = if (enabled) {
-            "محاسبه و سوال مستقیم مستقیماً به مدل می‌رود (بدون جستجوب)."
+            "پاسخ سریع روشن شد: یک جستجو، بعد جواب از خلاصهٔ نتیجه‌ها (بدون بازکردن صفحه‌ها)."
         } else {
-            "محاسبه و سوال مستقیم به جستجوب برمی‌گردد."
+            "پاسخ کامل: پس از جستجو، صفحهٔ منبع‌ها هم باز و خوانده می‌شود."
         }
     }
 
@@ -747,7 +848,7 @@ class AppViewModel(
         val spec = localModel.spec
         io({
             if (!engine.ready) {
-                if (!engine.load(modelStore.file(spec), spec)) return@io LocalGeneration(error = engine.lastError)
+                if (!loadGuarded(spec)) return@io LocalGeneration(error = engine.lastError)
             }
             engine.generate(ir.aai.hushyar.domain.LocalPrompt.selfTest(spec), 48)
         }) { result ->
@@ -852,23 +953,37 @@ class AppViewModel(
     }
 
     // ---------- جستجوی سفارشی (SEARXNG + Tavily) ----------
-    fun saveSearxngUrl(url: String): Boolean {
-        val clean = url.trim().removeSuffix("/")
-        return runCatching {
-            if (clean.isNotEmpty()) {
-                require(clean.length <= 2000) { "آدرس SEARXNG بیش از حد طولانی است" }
-                require(clean.none { it.code < 32 }) { "آدرس SEARXNG نامعتبر است" }
-                val uri = runCatching { java.net.URI(clean) }.getOrElse { throw IllegalArgumentException("آدرس SEARXNG معتبر نیست") }
-                require(uri.scheme == "https" || uri.scheme == "http") { "فقط آدرس‌های https (یا http محلی) پذیرفته می‌شوند" }
-                require(!uri.host.isNullOrBlank()) { "آدرس SEARXNG معتبر نیست" }
-                require(uri.userInfo == null) { "آدرس SEARXNG نباید شامل اطلاعات کاربری باشد" }
-            }
-            repos.putPreference(SearchChainFactory.KEY_SEARXNG_URL, clean)
-            searxngUrl = clean
-            repos.audit("user", "search.searxng.save", clean.ifBlank { "<disabled>" }, "")
-            notice = if (clean.isEmpty()) "SEARXNG غیرفعال شد؛ موتورهای پیش‌فرض می‌آیند." else "آدرس SEARXNG روی همین دستگاه ذخیره شد."
-        }.onFailure { notice = it.message ?: "ذخیرهٔ آدرس SEARXNG ناموفق بود" }.isSuccess
+    /** Trims and checks an address; "" means "switched off". */
+    private fun checkedSearchUrl(url: String, label: String): String {
+        val clean = url.trim()
+        if (clean.isEmpty()) return ""
+        require(clean.length <= 2000) { "آدرس $label بیش از حد طولانی است" }
+        require(clean.none { it.code < 32 }) { "آدرس $label نامعتبر است" }
+        val uri = runCatching { java.net.URI(clean) }.getOrElse { throw IllegalArgumentException("آدرس $label معتبر نیست") }
+        require(uri.scheme == "https" || uri.scheme == "http") { "فقط آدرس‌های https (یا http محلی) پذیرفته می‌شوند" }
+        require(!uri.host.isNullOrBlank()) { "آدرس $label معتبر نیست" }
+        require(uri.userInfo == null) { "آدرس $label نباید شامل اطلاعات کاربری باشد" }
+        return clean
     }
+
+    fun saveEdgeSearchUrl(url: String): Boolean = runCatching {
+        val clean = checkedSearchUrl(url, "EdgeSearch")
+        repos.putPreference(SearchChainFactory.KEY_EDGE_URL, clean)
+        edgeSearchUrl = clean
+        repos.audit("user", "search.edge.save", clean.ifBlank { "<disabled>" }, "")
+        notice = if (clean.isEmpty()) "EdgeSearch غیرفعال شد؛ SEARXNG و بعد Tavily و موتورهای داخلی می‌آیند."
+        else "آدرس EdgeSearch ذخیره شد؛ اولین موتور جستجوی برنامه همین است."
+    }.onFailure { notice = it.message ?: "ذخیرهٔ آدرس EdgeSearch ناموفق بود" }.isSuccess
+
+    fun resetEdgeSearchUrl(): Boolean = saveEdgeSearchUrl(ir.aai.hushyar.domain.EdgeSearch.DEFAULT_URL)
+
+    fun saveSearxngUrl(url: String): Boolean = runCatching {
+        val clean = checkedSearchUrl(url, "SEARXNG").removeSuffix("/")
+        repos.putPreference(SearchChainFactory.KEY_SEARXNG_URL, clean)
+        searxngUrl = clean
+        repos.audit("user", "search.searxng.save", clean.ifBlank { "<disabled>" }, "")
+        notice = if (clean.isEmpty()) "SEARXNG غیرفعال شد." else "آدرس SEARXNG روی همین دستگاه ذخیره شد."
+    }.onFailure { notice = it.message ?: "ذخیرهٔ آدرس SEARXNG ناموفق بود" }.isSuccess
 
     fun clearSearxngUrl(): Boolean = saveSearxngUrl("")
 
@@ -948,7 +1063,6 @@ class AppViewModel(
         }
     }
     // Expose for SettingsScreen
-    val modelOptions: List<ir.aai.hushyar.domain.ModelSpec> get() = ir.aai.hushyar.domain.ModelCatalog.all
     val localTestResult: String? get() = localProof
 
     private fun <T> io(block: () -> T, then: (T) -> Unit) {
@@ -1172,6 +1286,17 @@ class AppViewModel(
         repos.chatDelete(id)
     }
 
+    /** The question whose answer is still to be deepened, and whether such a pass is running. */
+    @Volatile private var learnFrom: String? = null
+    private var learning: kotlinx.coroutines.Job? = null
+
+    private fun learnInBackground() {
+        val question = learnFrom ?: return
+        learnFrom = null
+        if (learning?.isActive == true) return
+        learning = viewModelScope.launch(Dispatchers.IO) { runCatching { proactive.afterAnswer(question) } }
+    }
+
     private data class ChatStart(val threadId: String, val turn: ChatTurn, val history: List<ChatTurn>, val snapshot: ChatSnapshot)
 
     /** The user turn is committed before any model or web work; each thread has its own context. */
@@ -1182,6 +1307,9 @@ class AppViewModel(
         loading = true
         steps = emptyList()
         lastDecision = null
+        searchRoute = null
+        answerStage = "شروع"
+        learnFrom = null
         val chosenId = selectedChatId
         viewModelScope.launch {
             val started = withContext(Dispatchers.IO) { runCatching {
@@ -1195,36 +1323,25 @@ class AppViewModel(
             } }
             if (started.isFailure) {
                 notice = started.exceptionOrNull()?.message ?: "ذخیرهٔ پیام ناموفق بود"
+                answerStage = null
                 loading = false
                 chatBusy = false
                 return@launch
             }
             val start = started.getOrThrow()
             showChat(start.snapshot)
+            modelLoading?.takeIf { it.isActive }?.let {
+                answerStage = "آماده‌کردن مدل محلی"
+                it.join()
+            }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val generator = if (localModel.usingForAnswers && engine.ready) engine else null
-                    // When directModel is on, skip web search/grounding and ask the local model directly.
-                    // Local calculations and the retired document prefix are handled without model/web rewriting.
-                    val directAnswer = if (directModel && LocalCommandRoute.calculate(text) == null &&
-                        LocalCommandRoute.removedDocumentsRequest(text) == null && engine.ready) {
-                        val gen = ir.aai.hushyar.domain.LocalChatter(engine, localModel.spec)
-                            .reply(text, "fa", start.history)
-                        if (gen.ok) {
-                            ir.aai.hushyar.domain.Answer(
-                                intent = "chat/direct",
-                                text = gen.text!!,
-                                confidence = 0.7,
-                                trace = listOf("مدل محلی — بدون جستجوب وب")
-                            )
-                        } else null
-                    } else null
                     // Explicit tools must not be rewritten into another product or sent to a model.
                     val resolution = if (LocalCommandRoute.calculate(text) != null ||
                         LocalCommandRoute.removedDocumentsRequest(text) != null)
                         ConversationResolution(text)
                     else ConversationContext.resolve(text, start.threadId, start.history, generator, localModel.spec)
-                        .copy(directAnswer = directAnswer ?: null)
                     val purchase = if (resolution.directAnswer == null &&
                         LocalCommandRoute.calculate(text) == null &&
                         LocalCommandRoute.removedDocumentsRequest(text) == null)
@@ -1232,17 +1349,16 @@ class AppViewModel(
                             start.history, resolution.usedHistory) else null
                     val outcome = resolution.directAnswer?.let { AgentOutcome(it, emptyList(), emptyList()) }
                         ?: if (purchase != null) {
-                            // A user-supplied per-unit rate is a hypothetical worksheet, not a
-                            // reason to fetch and silently replace it with a market quote.
-                            val base = if (purchase.parts.userRate != null) AgentOutcome(
-                                Answer("purchase.user-input", "محاسبه از نرخ اعلامی شما؛ بدون جستجوی قیمت"),
-                                emptyList(), emptyList()
-                            ) else answerQuestion(purchase.priceQuestion, start.history,
+                            // v0.19: the market is searched here too. A rate the user typed stays the
+                            // one that is multiplied; the search only adds what the web says next to it.
+                            val base = answerQuestion(purchase.priceQuestion, start.history,
                                 resolution.forceFresh)
                             val rate = if (resolution.forceFresh) null else PurchaseComposer.storedRate(
                                 purchase.priceQuestion, repos.knowledgeAll(800), System.currentTimeMillis())
                             val composed = PurchaseComposer.answer(purchase, rate)
-                            base.copy(answer = composed.copy(trace = composed.trace + base.answer.trace.take(4)),
+                            base.copy(answer = composed.copy(
+                                text = listOfNotNull(composed.text, ir.aai.hushyar.domain.SearchFirst.analysisOf(base.answer)).joinToString("\n\n"),
+                                trace = base.answer.trace.take(4) + composed.trace),
                                 steps = base.steps + AgentStep(base.steps.size + 1,
                                     "جمع شرطیِ قیمت، مالیات و حمل از داده‌های نوع‌دار و فرض‌های صریح",
                                     "purchase.compose", emptyMap(),
@@ -1258,6 +1374,8 @@ class AppViewModel(
                     runCatching { repos.chatFail(start.turn.id, error.message ?: "پاسخ به پایان نرسید؛ دوباره تلاش کنید.") }
                 }
             }
+            answerStage = null
+            searchRoute = null
             // The saved answer (or a failed user turn) is loaded from the same database that survives
             // an APK update. Never show an unsaved answer as though it were durable.
             val saved = withContext(Dispatchers.IO) { runCatching { chatSnapshot(start.threadId) } }
@@ -1266,6 +1384,7 @@ class AppViewModel(
             loading = false
             chatBusy = false
             result.onSuccess { (outcome, _) ->
+                learnInBackground()
                 steps = outcome.steps
                 growth = Growth.report(repos.knowledgeAll(800), tools.goalsNow(), System.currentTimeMillis())
                 refreshSecondary()
@@ -1365,6 +1484,9 @@ class AppViewModel(
             // کاربر خودش نشانی داده است: *پیش* از مدل و پویش/یادگیریِ خودکار همان صفحه‌ها را
             // باز می‌کنیم. مدل کوچک نه قیمت را استخراج می‌کند و نه حق ساختن عدد دارد.
             val handedSources = UrlIngest.hasLinks(question) && UrlIngest.asksPrice(question)
+            // v0.19: whether to search is no longer a decision — every question is searched first. So
+            // the planner only names the kind of work; it runs on its rules, not on the model (the
+            // measured 0.6B never returned an action word, and each try cost seconds on a phone).
             val planned = if (handedSources) {
                 AgentDecision(LocalAction.RESEARCH, question, "اول نشانی‌های داخل پرسش را باز کن", false)
             } else if (forceFresh) {
@@ -1373,17 +1495,16 @@ class AppViewModel(
                 request = question,
                 lang = langForPlan,
                 briefing = briefing,
-                generator = if (localModel.usingForAnswers && engine.ready) engine else null,
+                generator = null,
                 spec = localModel.spec
             )
-            // A small model can mistakenly call a price/number question "chat". Never let a
-            // knowledge request take the ungrounded greeting shortcut.
-            val knowledgeQuestion = QuestionReader.read(question).ask in setOf(
-                AskType.PRICE, AskType.AMOUNT, AskType.DATE, AskType.COMPARISON
-            ) || UrlIngest.hasLinks(question)
-            val decision = if (planned.action == LocalAction.GREET && knowledgeQuestion)
-                AgentDecision(LocalAction.RESEARCH, question, "پرسش دانشی به شاهد نیاز دارد؛ گفت‌وگوی بی‌منبع کافی نیست", false)
-            else planned
+            val decision = when {
+                ir.aai.hushyar.domain.SearchFirst.isSmallTalk(question) ->
+                    AgentDecision(LocalAction.GREET, question, "فقط سلام و احوال‌پرسی است؛ پرسشی برای جستجو ندارد", false)
+                planned.action == LocalAction.GREET || planned.action == LocalAction.ANSWER_MEMORY ->
+                    AgentDecision(LocalAction.RESEARCH, question, "اول جستجو؛ دانش ذخیره‌شده فقط شاهد کمکی است", false)
+                else -> planned
+            }
             lastDecision = decision
             repos.log("brain", "local", "${decision.action.name} → ${decision.reason}", decision.query.take(120))
 
@@ -1416,35 +1537,18 @@ class AppViewModel(
                     )), actions = emptyList()
                 )
             }
-            when (decision.action) {
-                LocalAction.STUDY -> {
-                    val topic = decision.query.ifBlank { question }
-                    val langTag = if (topic.any { it in '\u0600'..'\u06FF' }) "fa" else "en"
-                    val brain = if (localModel.usingForAnswers && engine.ready) LocalBrain(engine, localModel.spec) else null
-                    runCatching { tools.deepStudy(topic, langTag, StudyBudget.byName(repos.researchDepth()), brain) }
-                }
-                else -> Unit
-            }
-
             // v0.8: a knowledge request ("یاد بگیر…", "همه‌چیز درباره…") runs the full study loop
             // first — every engine, layered — so the answer below is built from fresh material
-            // that also stays for later questions.
-            if (!handedSources && !forceFresh && StudyTrigger.wantsStudy(question)) {
-                val topic = StudyTrigger.topicOf(question)
+            // that also stays for later questions. (Once: the two triggers used to run it twice.)
+            val asksStudy = !handedSources && !forceFresh && StudyTrigger.wantsStudy(question)
+            if (asksStudy || decision.action == LocalAction.STUDY) {
+                val topic = if (asksStudy) StudyTrigger.topicOf(question) else decision.query.ifBlank { question }
                 val langTag = if (topic.any { it in '\u0600'..'\u06FF' }) "fa" else "en"
                 val brain = if (localModel.usingForAnswers && engine.ready) LocalBrain(engine, localModel.spec) else null
+                answerStage = "مطالعهٔ موضوع در وب"
                 runCatching { tools.deepStudy(topic, langTag, StudyBudget.byName(repos.researchDepth()), brain) }
             }
-            // The model, when installed and switched on, only re-phrases grounded drafts.
-            // Same evidence, same citations, same refusals — different sentence.
             val spec = localModel.spec
-            val phraserFactory: (String) -> ir.aai.hushyar.domain.Phraser = { lang ->
-                if (localModel.usingForAnswers && engine.ready) {
-                    LocalPhraser(lang, engine, spec, directive = directive(), history = prior)
-                } else {
-                    TemplatePhraser(lang)
-                }
-            }
             // v0.11: بستهٔ دانشی که از حرف خودِ کاربر ساخته شده، و مدل محلی در نقش یادگیرنده —
             // نه فقط بازنویس جمله.
             val customDomain = runCatching {
@@ -1452,25 +1556,19 @@ class AppViewModel(
                     ?.let { ir.aai.hushyar.domain.DomainPacks.fromDescription(it) }
             }.getOrNull()
             val learningGenerator = if (localModel.usingForAnswers && engine.ready) engine else null
-            val agent = Agent(
-                tools, phraserFactory,
+            // v0.19: search → find the answer → answer with an analysis, for every question.
+            var outcome = ir.aai.hushyar.domain.SearchFirst(
+                tools,
                 customDomain = customDomain,
                 generator = learningGenerator,
-                modelSpec = spec
-            )
-            // "Answer from what we already know" means exactly that: the web is not touched. If the
-            // stored knowledge cannot carry it, the agent refuses honestly and we then allow one
-            // web pass — recorded, not hidden.
-            var outcome = agent.run(question, allowWeb = decision.action != LocalAction.ANSWER_MEMORY, forceFresh = forceFresh)
-            var corrected = false
-            if (outcome.answer.refused && decision.action == LocalAction.ANSWER_MEMORY) {
-                outcome = agent.run(question, allowWeb = true)
-                corrected = true
-            }
+                modelSpec = spec,
+                directive = directive(),
+                quick = directModel,
+                onStage = { answerStage = it.fa }
+            ).answer(question, forceFresh = forceFresh)
             val brainStep = ir.aai.hushyar.domain.AgentStep(
                 index = 0,
-                thought = "هستهٔ محلی: ${decision.action.fa} — ${decision.reason}" +
-                    (if (corrected) " (دانش کافی نبود، یک بار جستجو مجاز شد)" else ""),
+                thought = "هستهٔ محلی: ${decision.action.fa} — ${decision.reason}",
                 tool = if (decision.fromModel) "brain/local-model" else "brain/rules",
                 args = mapOf("action" to decision.action.name, "query" to decision.query.take(120)),
                 observation = briefing.prompt().take(400)
@@ -1488,9 +1586,8 @@ class AppViewModel(
             // v0.10: پاسخ‌های «کالا/قیمت» از جدول و محاسبه آمده‌اند و مقدارشان تاریخ دارد؛
             // فرستادنشان به پروندهٔ پاسخ‌ها باعث می‌شد سؤال بعدی قیمت کهنه را از پرونده بخواند.
             val isMaterialAnswer = outcome.answer.intent.startsWith("material.")
-            if (!outcome.answer.refused && !isMaterialAnswer && !handedSources) {
-                runCatching { proactive.afterAnswer(question) }
-            }
+            // v0.19: it runs after the answer is on screen (see [ask]); the user no longer waits for it.
+            learnFrom = question.takeIf { !outcome.answer.refused && !isMaterialAnswer && !handedSources }
             return outcome
     }
 
@@ -1761,17 +1858,24 @@ class AppViewModel(
         io({ BackupService.restoreSettings(repos, store, store.readText(uri), replaceExisting) }) { result ->
             reloadBackend()
             val modelId = repos.preference(KEY_MODEL_ID) ?: ModelCatalog.recommended.id
-            if (modelId != localModel.specId) engine.unload()
+            val swap = modelId != localModel.specId
             localModel = localModel.copy(
                 specId = modelId,
                 usingForAnswers = repos.preference(KEY_MODEL_USE) == "1"
             )
+            reloadModels()
+            viewModelScope.launch {
+                if (swap) withContext(Dispatchers.IO) { engine.unload() }
+                autoLoadModel()
+                refreshLocal()
+            }
             directModel = repos.preference(KEY_DIRECT_MODEL) == "1"
             researchDepth = repos.researchDepth()
             huggingFaceDatasetUrl = store.huggingFace.datasetUrl()
             huggingFaceTokenConfigured = store.huggingFace.hasToken()
             huggingFaceStatus = ir.aai.hushyar.domain.HuggingFaceRag.statusLine(repos)
             searxngUrl = effectiveSearxngUrl()
+            edgeSearchUrl = effectiveEdgeUrl()
             tavilyTokenConfigured = store.tavily.hasToken()
             refreshLocal()
             refreshSecondary()
@@ -1919,7 +2023,9 @@ class AppViewModel(
         /** Preference keys: one model is remembered across restarts, plus the on/off switch. */
         const val KEY_MODEL_ID = "local_model_id"
         const val KEY_MODEL_USE = "local_model_use"
-        /** v0.13: when on, calculation / direct questions go straight to the local model (no web search). */
+        /** The id of a model whose load has started and not returned; survives a native crash. */
+        const val KEY_MODEL_LOADING = "engine_loading"
+        /** v0.19: when on, the answer comes from the result snippets of one search; no pages are opened. */
         const val KEY_DIRECT_MODEL = "direct_model"
 
         /** v0.12: the backend page's own settings. */

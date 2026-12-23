@@ -278,6 +278,8 @@ object AnswerFocus {
                 position++
                 // Hard gate: a sentence that does not name the subject is about something else.
                 if (!model.aboutSubject(sentence)) continue
+                // v0.19: a page's own question ("is green tea safe in pregnancy?") answers nothing.
+                if (sentence.trimEnd(' ', '»', '"', ')', '.').let { it.endsWith('؟') || it.endsWith('?') }) continue
                 val coverage = model.subjectCoverage(sentence)
                 val slot = AnswerShapes.slot(
                     model.ask, sentence, pack, QuestionReader.attributeWords(model.attribute)

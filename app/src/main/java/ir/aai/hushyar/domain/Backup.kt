@@ -366,6 +366,7 @@ object Backup {
     fun isSettingsPreferenceKey(key: String): Boolean =
         key != ACTIVE_CHAT_PREFERENCE &&
             key != "engine_probe" &&
+            key != "engine_loading" &&
             !key.startsWith("qwen.") &&
             !key.startsWith("qwen_batch_") &&
             !key.startsWith("hf.rag.") &&
@@ -385,17 +386,19 @@ object Backup {
                 throw BackupException("کلید یا مقدار تنظیمات معتبر نیست")
             }
         }
-        preferences["search.searxng_url"]?.trim()?.let { url ->
+        listOf("search.edge_url" to "EdgeSearch", "search.searxng_url" to "SEARXNG").forEach { (key, label) ->
+            val url = preferences[key]?.trim().orEmpty()
             if (url.isNotEmpty()) {
                 val uri = runCatching { java.net.URI(url) }
-                    .getOrElse { throw BackupException("آدرس SEARXNG معتبر نیست") }
+                    .getOrElse { throw BackupException("آدرس $label معتبر نیست") }
                 if (uri.scheme !in setOf("https", "http") || uri.host.isNullOrBlank() || uri.userInfo != null) {
-                    throw BackupException("آدرس SEARXNG معتبر نیست")
+                    throw BackupException("آدرس $label معتبر نیست")
                 }
             }
         }
         preferences["local_model_id"]?.let { id ->
-            if (id !in ModelCatalog.byId) throw BackupException("شناسهٔ مدل در تنظیمات پشتیبان ناشناخته است")
+            // A custom model's file never travels in a backup, but its id is a legitimate setting.
+            if (id !in ModelCatalog.byId && !CustomModels.isId(id)) throw BackupException("شناسهٔ مدل در تنظیمات پشتیبان ناشناخته است")
         }
         listOf("local_model_use", "direct_model", "log.enabled").forEach { key ->
             preferences[key]?.let { if (it !in setOf("0", "1")) throw BackupException("مقدار «$key» باید ۰ یا ۱ باشد") }

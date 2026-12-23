@@ -137,6 +137,8 @@ class DeepResearcher(
             var fetched = 0
             for (hit in fresh) {
                 if (pages.size >= budget.maxPages) break
+                // v0.19: checked per page, not per round — three slow sites used to triple the budget.
+                if (now() - started > budget.maxMillis) break
                 if (!seen.add(hit.url)) continue   // the same URL twice in one SERP is not two sources
                 val page = runCatching { fetch(hit.url, langTag) }.getOrNull()
                 if (page == null) {

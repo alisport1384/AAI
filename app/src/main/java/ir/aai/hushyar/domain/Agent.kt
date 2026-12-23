@@ -559,8 +559,8 @@ class Agent(
             if (winningQuery != null) tools.playbookRecord(topic, winningQuery, true)
             plan.source?.page?.url?.let { tools.domainRecord(KnowledgeBank.draftHost(it), true) }
             learned.add(
-                if (langTag == "en") "this answer is now a case: next time it needs no search"
-                else "این پاسخ به‌عنوان پرونده ذخیره شد: بار بعد جستجوی تازه لازم نیست"
+                if (langTag == "en") "this answer is now a case: it is the fallback when the web is unreachable"
+                else "این پاسخ به‌عنوان پرونده ذخیره شد: اگر وب در دسترس نباشد همین پاسخ می‌آید"
             )
             // The answer was already composed above, so the note has to be written back into it —
             // otherwise the promise is made in the log and never shown to the user.
@@ -963,19 +963,13 @@ class Agent(
     }
 
     /**
-     * Which search route actually produced the hits — SEARXNG / Tavily / built-in engines —
+     * Which search route actually produced the hits — EdgeSearch / SEARXNG / Tavily / built-in engines —
      * shown in the answer trace and the step list. Null when nothing produced hits.
      */
     private fun searchSourceLine(outcome: ResearchOutcome, langTag: String): String? {
         val engines = outcome.sourcesUsed.distinct()
         if (engines.isEmpty()) return null
-        val fromSearxng = engines.any { it == ir.aai.hushyar.domain.Searxng.ENGINE_ID }
-        val fromTavily = engines.any { it == ir.aai.hushyar.domain.Tavily.ENGINE_ID }
-        val externalName = when {
-            fromSearxng -> "SEARXNG"
-            fromTavily -> "Tavily"
-            else -> null
-        }
+        val externalName = SearchChain.routeName(engines)
         return if (externalName != null) {
             if (langTag == "en") "search.source: $externalName" else "منبع جستجو: $externalName"
         } else {

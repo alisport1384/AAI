@@ -82,6 +82,21 @@ class Store(private val context: Context) {
     fun openInput(uri: Uri): java.io.InputStream? =
         context.contentResolver.openInputStream(uri)
 
+    /** Name and size the file provider reports for a picked document. Either may be unknown. */
+    fun describe(uri: Uri): Pair<String?, Long?> = runCatching {
+        context.contentResolver.query(
+            uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE),
+            null, null, null
+        )?.use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            val name = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                .takeIf { it >= 0 && !cursor.isNull(it) }?.let { cursor.getString(it) }
+            val size = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                .takeIf { it >= 0 && !cursor.isNull(it) }?.let { cursor.getLong(it) }?.takeIf { it > 0 }
+            name to size
+        }
+    }.getOrNull() ?: (uri.lastPathSegment to null)
+
     /** Write a UTF-8 archive directly to the user-selected SAF destination. */
     fun writeText(uri: Uri, text: String): Long {
         val bytes = text.toByteArray(Charsets.UTF_8)

@@ -33,7 +33,7 @@ class GgufAndFitTest {
     // ---------------------------------------------------------------- GGUF header
 
     /** Builds a byte-valid GGUF v3 metadata block (no tensors' data, which we never read). */
-    private fun gguf(
+    internal fun gguf(
         version: Int = 3,
         arch: String? = "qwen2",
         split: Int? = null,

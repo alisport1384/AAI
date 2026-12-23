@@ -1,8 +1,11 @@
 package ir.aai.hushyar.data
 
 import android.content.Context
+import ir.aai.hushyar.core.Gguf
+import ir.aai.hushyar.core.GgufRead
 import ir.aai.hushyar.core.HttpDefaults
 import ir.aai.hushyar.core.LlamaNative
+import ir.aai.hushyar.domain.CustomModels
 import ir.aai.hushyar.domain.LocalGeneration
 import ir.aai.hushyar.domain.LocalGenerator
 import ir.aai.hushyar.domain.ModelCatalog
@@ -44,17 +47,35 @@ class ModelStore(root: File) {
     fun delete(spec: ModelSpec): Boolean {
         val a = file(spec).delete()
         val b = part(spec).delete()
+        if (spec.custom) sidecar(spec).delete()
         return a || b
     }
+
+    private fun sidecar(spec: ModelSpec): File = File(dir, spec.fileName + SIDECAR)
+
+    /** Remembers what an imported file is; without this the weights would be anonymous after a restart. */
+    fun rememberCustom(spec: ModelSpec) {
+        sidecar(spec).writeText(CustomModels.encode(spec), Charsets.UTF_8)
+    }
+
+    /** Imported models whose weights are really here, at their full size. */
+    fun customModels(): List<ModelSpec> =
+        dir.listFiles().orEmpty()
+            .filter { it.isFile && it.name.endsWith(SIDECAR) }
+            .mapNotNull { file -> runCatching { CustomModels.decode(file.readText(Charsets.UTF_8)) }.getOrNull() }
+            .filter { installed(it) }
+            .sortedBy { it.title }
 
     /** Total bytes this app spends on models (shown in the UI so nothing is hidden). */
     fun totalBytes(): Long = dir.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
 
-    fun fileNames(): List<String> = dir.listFiles()?.filter { it.isFile }?.map { it.name }?.sorted() ?: emptyList()
+    fun fileNames(): List<String> = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(SIDECAR) }?.map { it.name }?.sorted() ?: emptyList()
 
     fun freeSpace(): Long = dir.usableSpace
 
     companion object {
+        private const val SIDECAR = ".json"
+
         fun sha256(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().buffered(1 shl 16).use { input ->
@@ -101,6 +122,9 @@ class ModelInstaller(
         isCancelled: () -> Boolean = { false }
     ): InstallResult {
         if (store.installed(spec)) return InstallResult.Installed
+        if (spec.url.isBlank()) {
+            return InstallResult.Failed("این مدل لینک دانلود ندارد؛ با «افزودن مدل از حافظهٔ گوشی» فایلش را انتخاب کن.")
+        }
 
         val target = store.file(spec)
         val part = store.part(spec)
@@ -274,11 +298,17 @@ class ModelTransfer(private val store: ModelStore) {
 
     /**
      * Brings a model file back from anywhere the user can pick. The stream is hashed as it is
-     * copied; an unknown file is rejected with its real size and hash printed, never silently used.
+     * copied. A file of the catalogue is recognised by its hash. Any other file is a *custom*
+     * model when [acceptCustom] is on: it is judged by its GGUF header instead of by a list, and
+     * the reason is printed when that header is not usable.
      */
     fun import(
         openInput: () -> InputStream?,
         catalog: List<ModelSpec> = ModelCatalog.all,
+        acceptCustom: Boolean = false,
+        displayName: String? = null,
+        /** Size reported by the file picker; null when the provider does not know it. */
+        expectedBytes: Long? = null,
         onProgress: (Long, Long) -> Unit = { _, _ -> },
         isCancelled: () -> Boolean = { false }
     ): ImportResult {
@@ -287,7 +317,9 @@ class ModelTransfer(private val store: ModelStore) {
 
         val staging = File(store.dir, "incoming.gguf")
         runCatching { staging.delete() }
-        val need = catalog.maxOfOrNull { it.bytes } ?: 0L
+        // A custom file may be a tenth of the largest catalogue entry; asking for its own size (and
+        // nothing when the provider does not report one) keeps a small file from being refused.
+        val need = if (acceptCustom) (expectedBytes ?: 0L) else (catalog.maxOfOrNull { it.bytes } ?: 0L)
         val free = store.freeSpace()
         if (free in 1 until need) {
             return ImportResult.Failed(
@@ -303,6 +335,25 @@ class ModelTransfer(private val store: ModelStore) {
                 FileOutputStream(staging).use { out ->
                     val buffer = ByteArray(1 shl 16)
                     var last = 0L
+                    if (acceptCustom) {
+                        // Four bytes decide whether this is a model at all — before copying gigabytes.
+                        val magic = ByteArray(4)
+                        var have = 0
+                        while (have < 4) {
+                            val read = source.read(magic, have, 4 - have)
+                            if (read <= 0) break
+                            have += read
+                        }
+                        if (have < 4 || String(magic, Charsets.US_ASCII) != "GGUF") {
+                            staging.delete()
+                            return ImportResult.Failed(
+                                "این فایل مدل GGUF نیست (چهار بایت اول «GGUF» نبود)؛ فایل با پسوند .gguf را انتخاب کن."
+                            )
+                        }
+                        out.write(magic)
+                        digest.update(magic)
+                        total = 4L
+                    }
                     while (true) {
                         if (isCancelled()) {
                             staging.delete()
@@ -315,7 +366,7 @@ class ModelTransfer(private val store: ModelStore) {
                         total += read
                         if (total - last >= (1L shl 21)) {
                             last = total
-                            onProgress(total, 0)
+                            onProgress(total, expectedBytes ?: 0)
                         }
                     }
                     out.flush()
@@ -329,6 +380,7 @@ class ModelTransfer(private val store: ModelStore) {
 
         val hash = digest.digest().joinToString("") { "%02x".format(it) }
         val match = catalog.firstOrNull { it.bytes == total && it.sha256.equals(hash, ignoreCase = true) }
+        if (match == null && acceptCustom) return adoptCustom(staging, displayName, total, hash, onProgress)
         if (match == null) {
             staging.delete()
             val known = catalog.firstOrNull { it.bytes == total }
@@ -346,6 +398,39 @@ class ModelTransfer(private val store: ModelStore) {
             is InstallResult.Failed -> ImportResult.Failed(result.reason)
             InstallResult.Cancelled -> ImportResult.Cancelled
         }
+    }
+
+    /** The copied file is not in the catalogue: read its header and give it an identity of its own. */
+    private fun adoptCustom(
+        staging: File,
+        displayName: String?,
+        total: Long,
+        hash: String,
+        onProgress: (Long, Long) -> Unit
+    ): ImportResult {
+        fun refuse(reason: String): ImportResult {
+            staging.delete()
+            return ImportResult.Failed(reason)
+        }
+        val header = when (val read = Gguf.read(staging)) {
+            is GgufRead.Bad -> return refuse("فایل پذیرفته نشد: ${read.reason}")
+            is GgufRead.Ok -> read.header
+        }
+        if (!header.architectureKnown) return refuse("فایل پذیرفته نشد: معماری مدل در سربرگ GGUF نوشته نشده است.")
+        if (!header.singleFile) {
+            return refuse("این فایل یک تکه از مدلی ${header.splitCount} تکه‌ای است؛ اول تکه‌ها را یکی کن (gguf-split --merge).")
+        }
+        val spec = CustomModels.specOf(displayName, header, total, hash)
+        val target = store.file(spec)
+        if (target.exists() && !target.delete()) return refuse("نسخهٔ قبلی همین مدل حذف نشد؛ جای‌گذاری انجام نشد.")
+        if (!staging.renameTo(target)) return refuse("فایل بررسی شد ولی جای‌گذاری آن در پوشهٔ مدل‌ها ناموفق بود.")
+        val remembered = runCatching { store.rememberCustom(spec) }
+        if (remembered.isFailure) {
+            target.delete()
+            return ImportResult.Failed("مشخصات مدل ذخیره نشد: ${remembered.exceptionOrNull()?.message ?: "خطای نوشتن"}")
+        }
+        onProgress(total, total)
+        return ImportResult.Installed(spec)
     }
 }
 
@@ -439,6 +524,9 @@ class LocalEngine(
     @Volatile
     private var handle = 0L
 
+    /** v0.19: the model now loads in the background; it must never be freed while it is writing. */
+    private val lock = Any()
+
     @Volatile
     var lastError: String? = null
         private set
@@ -463,7 +551,10 @@ class LocalEngine(
     var diagnosisFor: ((ModelSpec, File) -> String?)? = null
 
     /** Loads (or swaps) the model. Returns false with a reason in [lastError] on failure. */
-    fun load(file: File, spec: ModelSpec, contextTokens: Int = spec.contextTokens.coerceAtMost(4096)): Boolean {
+    fun load(file: File, spec: ModelSpec, contextTokens: Int = spec.contextTokens.coerceAtMost(4096)): Boolean =
+        synchronized(lock) { loadLocked(file, spec, contextTokens) }
+
+    private fun loadLocked(file: File, spec: ModelSpec, contextTokens: Int): Boolean {
         if (!native.available) {
             lastError = "کتابخانهٔ موتور روی این دستگاه بارگذاری نشد: ${LlamaNative.loadFailure}"
             return false
@@ -501,13 +592,21 @@ class LocalEngine(
     private val MIN_CONTEXT = 2048
 
     fun unload() {
-        val h = handle
-        handle = 0L
-        loadedSpec = null
-        if (h != 0L) native.free(h)
+        // Ask a running generation to stop first, so the wait for the lock is short.
+        val running = handle
+        if (running != 0L) native.cancel(running)
+        synchronized(lock) {
+            val h = handle
+            handle = 0L
+            loadedSpec = null
+            if (h != 0L) native.free(h)
+        }
     }
 
-    override fun generate(prompt: String, maxTokens: Int): LocalGeneration {
+    override fun generate(prompt: String, maxTokens: Int): LocalGeneration =
+        synchronized(lock) { generateLocked(prompt, maxTokens) }
+
+    private fun generateLocked(prompt: String, maxTokens: Int): LocalGeneration {
         val h = handle
         if (h == 0L) return LocalGeneration(error = lastError ?: "مدل محلی بارگذاری نشده است")
         val started = System.currentTimeMillis()

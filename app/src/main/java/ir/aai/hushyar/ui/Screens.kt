@@ -712,8 +712,19 @@ internal fun ModelTab(vm: AppViewModel) {
         }
     }
 
+    SectionTitle("مدل خودت")
+    Body(
+        "فایل GGUF مدل خودت (مثلاً مدلی که آموزش داده‌ای) را از حافظهٔ گوشی انتخاب کن. لینک دانلود لازم نیست؛ " +
+            "نام، معماری و حجم از خود فایل خوانده می‌شود و یک نسخه در فضای خصوصی برنامه کپی می‌شود."
+    )
+    Button(
+        onClick = { restoreLauncher.launch(arrayOf("*/*")) },
+        enabled = local.phase != ModelPhase.DOWNLOADING,
+        modifier = Modifier.fillMaxWidth()
+    ) { Text("افزودن مدل از حافظهٔ گوشی") }
+
     SectionTitle("انتخاب مدل")
-    ModelCatalog.all.forEach { spec ->
+    vm.modelOptions.forEach { spec ->
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -791,9 +802,12 @@ internal fun ModelTab(vm: AppViewModel) {
             }
         }
         ModelPhase.DOWNLOADING -> {
-            LinearProgressIndicator(progress = { local.progress }, modifier = Modifier.fillMaxWidth())
+            // A copied file may have no known size; then only the copied amount is honest.
+            if (local.totalBytes > 0) LinearProgressIndicator(progress = { local.progress }, modifier = Modifier.fillMaxWidth())
+            else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Text(
-                "${Txt.numEn(local.downloadedBytes / (1024 * 1024))} از ${local.spec.sizeLabel} — ${Txt.numEn(local.percent.toLong())}٪",
+                "${Txt.numEn(local.downloadedBytes / (1024 * 1024))} مگابایت" +
+                    if (local.totalBytes > 0) " از ${Txt.numEn(local.totalBytes / (1024 * 1024))} مگابایت — ${Txt.numEn(local.percent.toLong())}٪" else "",
                 style = MaterialTheme.typography.bodySmall
             )
             OutlinedButton(onClick = { vm.cancelDownload() }, modifier = Modifier.fillMaxWidth()) { Text("لغو") }
@@ -811,10 +825,10 @@ internal fun ModelTab(vm: AppViewModel) {
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("بازنویسی جملهٔ پاسخ با مدل محلی", style = MaterialTheme.typography.bodyMedium)
+                    Text("تحلیل جواب‌ها با مدل محلی", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "اعداد، شاهدها و رد‌کردن‌ها همان‌قبل می‌مانند؛ فقط جمله بازنویسی می‌شود و " +
-                            "اگر مدل عددی بی‌شاهد بسازد، پاسخ به قالب قطعی برمی‌گردد.",
+                        "پس از جستجو، مدل نتیجه‌ها را می‌خواند و تحلیل خودش را می‌نویسد. جمله‌ای که عددش در " +
+                            "نتیجه‌ها نباشد حذف می‌شود؛ اگر چیزی نماند، تحلیل با قاعده‌های برنامه نوشته می‌شود.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -823,10 +837,10 @@ internal fun ModelTab(vm: AppViewModel) {
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("محاسبه و سوال مستقیم به مدل (بدون جستجوب)", style = MaterialTheme.typography.bodyMedium)
+                    Text("پاسخ سریع", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "روشن: محاسبه، سوال حقيقة و سوالات کلی مستقیماً به مدل المحلي می‌روند، بدون جستجوب وب. " +
-                            "خاموش: همان قبلاً، جستجوب اول بررسی می‌شود.",
+                        "روشن: یک جستجو و جواب از خلاصهٔ نتیجه‌ها. خاموش: صفحهٔ منبع‌ها هم باز و خوانده می‌شود. " +
+                            "در هر دو حالت اول جستجو انجام می‌شود.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -834,7 +848,9 @@ internal fun ModelTab(vm: AppViewModel) {
                 Switch(checked = vm.directModel, onCheckedChange = { vm.toggleDirectModel(it) })
             }
         }
-        ModelPhase.MISSING -> {
+        ModelPhase.MISSING -> if (local.spec.custom) {
+            Body("فایل این مدل در برنامه نیست؛ با «افزودن مدل از حافظهٔ گوشی» دوباره انتخابش کن.")
+        } else {
             Button(onClick = { vm.downloadModel() }, modifier = Modifier.fillMaxWidth()) {
                 Text("دانلود یک‌بارهٔ مدل (${local.spec.sizeLabel})")
             }

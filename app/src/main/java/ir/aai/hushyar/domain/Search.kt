@@ -886,6 +886,10 @@ class SearchCore(
     @Volatile
     var extraEngines: List<EngineSpec> = emptyList()
 
+    /** v0.19 — told which engine is about to be asked, so the screen can name it while it waits. */
+    @Volatile
+    var onEngine: ((EngineSpec) -> Unit)? = null
+
     private val failures = mutableMapOf<String, Int>()
 
     /**
@@ -1041,6 +1045,7 @@ class SearchCore(
      */
     private fun ask(engine: EngineSpec, query: String, langTag: String, limit: Int): EngineAnswer {
         val started = clock()
+        runCatching { onEngine?.invoke(engine) }
         var last = SerpVerdict(SerpOutcome.NETWORK, "هیچ مسیری امتحان نشد")
         for (endpoint in engine.endpoints) {
             val url = engine.render(endpoint.template, query, langTag)

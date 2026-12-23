@@ -189,7 +189,7 @@ fun KnowledgeScreen(vm: AppViewModel) {
                     }
                 }
                 if (vm.manualRagItems.size > 5) Text("و ${vm.manualRagItems.size - 5} نکتهٔ دیگر (نمایش کامل در بک‌اند)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("ترتیب جستجوی وب در اپ: ۱. SEARXNG، ۲. Tavily، ۳. موتورهای داخلی؛ هر پاسخ در گزارش خود «منبع جستجو» را نشان می‌دهد.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("ترتیب جستجوی وب در اپ: ۱. EdgeSearch، ۲. SEARXNG، ۳. Tavily، ۴. موتورهای داخلی؛ هر پاسخ در گزارش خود «منبع جستجو» را نشان می‌دهد.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 

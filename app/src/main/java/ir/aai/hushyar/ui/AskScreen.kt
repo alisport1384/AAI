@@ -52,6 +52,7 @@ import ir.aai.hushyar.domain.Answer
 import ir.aai.hushyar.domain.ChatTurn
 import ir.aai.hushyar.domain.Citation
 import ir.aai.hushyar.domain.Grounding
+import ir.aai.hushyar.domain.SearchFirst
 
 /** تب پرسش: ویندو کانتنت + پرسش + تفکر سریع/عمیق */
 @Composable
@@ -149,7 +150,7 @@ fun AskScreen(vm: AppViewModel, onComposerFocusChanged: (Boolean) -> Unit) {
             FilterChip(selected = vm.researchDepth == "deep", onClick = { vm.chooseResearchDepth("deep") }, label = { Text("عمیق") })
         }
         Text(
-            "سریع=۲ دور/۴ صفحه، متعادل=۳/۸، عمیق=۵/۱۴ — مدل محلی اگر نصب باشد بازنویسی می‌کند.",
+            "سریع=۲ دور/۴ صفحه، متعادل=۳/۸، عمیق=۵/۱۴ — هر پرسش اول جستجو می‌شود، بعد جواب پیدا و تحلیل می‌شود.",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         HorizontalDivider()
@@ -160,7 +161,7 @@ fun AskScreen(vm: AppViewModel, onComposerFocusChanged: (Boolean) -> Unit) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("گفت‌وگوی تازه", style = MaterialTheme.typography.titleSmall)
-                        Text("سؤالت را بنویس. «حساب کن: ...» محلی است. برای دانش آهن‌آلات مستقیم بپرس: «ورق ۲ میل قیمت؟» یا «میلگرد A3 چیست؟» — دیتابیس آفلاین جواب می‌دهد.")
+                        Text("سؤالت را بنویس. «حساب کن: ...» محلی است. برای دانش آهن‌آلات مستقیم بپرس: «ورق ۲ میل قیمت؟» یا «میلگرد A3 چیست؟» — اول وب جستجو می‌شود؛ بدون اینترنت، دانش ذخیره‌شده جواب می‌دهد.")
                     }
                 }
             }
@@ -264,7 +265,13 @@ private fun ChatTurnCard(turn: ChatTurn, showLiveDetails: Boolean, vm: AppViewMo
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (busy && turn.failure == null) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Column { Text(turn.failure ?: if (busy) "در حال پاسخ…" else "این پیام پاسخ نگرفت؛ دوباره ارسال کن.", style = MaterialTheme.typography.bodySmall); if (!busy) TextButton(onClick = onRetry) { Text("ارسال دوباره") } }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // v0.19: which step is running, and which engine is being asked at this moment.
+                        if (busy && turn.failure == null) {
+                            vm.answerStage?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                            vm.searchRoute?.let { Text("موتور جستجو: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                        }
+                        Text(turn.failure ?: if (busy) "در حال پاسخ…" else "این پیام پاسخ نگرفت؛ دوباره ارسال کن.", style = MaterialTheme.typography.bodySmall); if (!busy) TextButton(onClick = onRetry) { Text("ارسال دوباره") } }
                 }
             }
         }
@@ -275,7 +282,7 @@ private fun stepLabel(tool: String): String = when (tool) {
     "input" -> "دریافت پرسش"; "sources.fetch" -> "بازکردن منبع"; "sources.read" -> "خواندن منبع"
     "knowledge.store" -> "ثبت در دانش"; "knowledge.lookup", "knowledge.answer" -> "بررسی دانش"
     "catalog.ask" -> "بررسی داده‌های محلی"; "memory.search", "memory.write" -> "بررسی حافظه"
-    "research.start", "web.search", "search.extract" -> "پژوهش وب"; "web.fetch" -> "خواندن صفحهٔ وب"; "search.source" -> "منبع جستجو"
+    "research.start", "web.search", "search.extract" -> "پژوهش وب"; "web.fetch" -> "خواندن صفحهٔ وب"; "search.source" -> "منبع جستجو"; "search.first" -> "اول جستجو"
     "brain/local-model" -> "مدل محلی"; "brain/rules" -> "قاعدهٔ محلی"; else -> "گام بررسی"
 }
 
@@ -286,6 +293,9 @@ private fun AnswerCard(answer: Answer, finishedAt: Long) {
             Text(when { answer.intent == "conversation.clarify" -> "هوشیار · پرسش روشن‌کننده"; answer.intent == "conversation.recall" -> "هوشیار · یادآوری از همین گفتگو"; answer.intent == "purchase.total" && answer.refused -> "هوشیار · اجزای لازم کامل نیست"; answer.intent == "purchase.total" -> "هوشیار · محاسبه با ورودی صریح"; answer.intent == "personal.docs" -> "هوشیار · سند شخصی (پیام قدیمی)"; answer.intent == "feature.unavailable" -> "هوشیار · قابلیت حذف‌شده"; answer.intent == "tool.calculator" -> "هوشیار · محاسبهٔ محلی"; answer.refused -> "هوشیار · پاسخ مستند پیدا نشد"; answer.intent == "chat/local" -> "هوشیار · مدل محلی"; answer.intent == "chat/template" -> "هوشیار · قالبی محلی"; else -> "هوشیار · ${Jalali.format(finishedAt)}" }, style = MaterialTheme.typography.labelSmall, color = if (answer.refused) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
             Text(answer.text, style = MaterialTheme.typography.bodyLarge)
             answer.bullets.forEach { BulletRow(it) }
+            SearchFirst.engineOf(answer)?.let {
+                Text("موتور جستجو: $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
             if (answer.missing.isNotEmpty()) Text((if (answer.intent == "purchase.total") "برای محاسبه لازم است: " else "پیدا نشد: ") + answer.missing.joinToString("، "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             if (answer.citations.isNotEmpty()) { HorizontalDivider(); Text("منبع‌های همین پاسخ", style = MaterialTheme.typography.titleSmall); answer.citations.forEach { CitationRow(it) } }
             if (answer.learned.isNotEmpty()) Text("به دانش اضافه شد: " + answer.learned.joinToString("، "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
